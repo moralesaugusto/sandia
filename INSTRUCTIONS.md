@@ -164,6 +164,16 @@ git checkout beta
 
 Unbound note: if `systemd-resolved` is running, it holds port 53 on 127.0.0.53 and stops Unbound listening on every address. Disable it first if you want Unbound to serve your network (see the README).
 
+### Updating later
+
+```bash
+cd /opt/sandia
+git pull
+./install.sh --with kea --service    # or --with both; runs uv sync and restarts Sandia
+```
+
+`git pull` alone is not enough. The About page reads the version from the installed package, which `uv sync` updates, and the running service only loads new code when it restarts. Without the installer: `uv sync --frozen --no-dev && systemctl restart sandia`.
+
 ### Going back to `main`
 
 ```bash
