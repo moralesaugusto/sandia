@@ -6,7 +6,7 @@
 
 **S**omehow, **A**nother **N**etwork **D**HCP **I**s **A**live.
 
-A modern web console for **Kea DHCPv4**: see every device, every lease and every address at a glance, find out *why* a client didn't get an IP, ask a built-in AI assistant about your network, and change the config without ever taking the server down.
+A modern web console and front end for **Kea DHCPv4** and the **Unbound** DNS resolver. Sandia does not replace either server: it edits their configuration safely and shows what they are doing. See every device, every lease and every address at a glance, find out *why* a client didn't get an IP, ask a built-in AI assistant about your network, and change the config without ever taking the server down.
 
 [![Release](https://img.shields.io/github/v/release/moralesaugusto/sandia?color=e11d48&label=release)](https://github.com/moralesaugusto/sandia/releases)
 [![Python](https://img.shields.io/badge/python-3.13%2B-3776ab)](pyproject.toml)
@@ -95,6 +95,49 @@ Switch language and theme from any page; the choice is saved on your account. Ac
 </tr>
 </table>
 
+## DNS with Unbound
+
+Optional, and managed through the same stage, validate, review, apply and roll back steps as DHCP. Install it with `./install.sh --with unbound` (or `both`); until then the DNS menu says how.
+
+<table>
+<tr>
+<td width="50%" valign="top">
+
+### Statistics and health
+Queries, cache hit ratio, blocked answers, encrypted queries, DNSSEC results, a 24 hour, 7 day and 30 day history, and the top domains, blocked domains and clients.
+
+<img src="screenshots/dns-overview.png" alt="DNS overview with statistics and top lists">
+
+</td>
+<td width="50%" valign="top">
+
+### Query log with MAC and vendor
+Every query with its client, the client's MAC address and vendor, and the answer. Right-click a domain or client for actions. The log and the statistics can be cleared.
+
+<img src="screenshots/dns-query-log.png" alt="DNS query log with MAC address and vendor columns">
+
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+
+### AdGuard-compatible blocklists
+Add lists from the AdGuard registry or any hosts file by URL. Each shows its rules and last update; edit, disable, remove, check for updates, or schedule them. Rewrites cover names, wildcards, A, AAAA and CNAME.
+
+<img src="screenshots/dns-blocklists.png" alt="DNS blocklists with rules, last updated and schedule">
+
+</td>
+<td width="50%" valign="top">
+
+### Private upstream and encrypted DNS
+Separate fields for regular and encrypted upstream resolvers, a button to check they answer, about 35 more Unbound options, and DNS-over-TLS and DNS-over-HTTPS served with a generated P-384 certificate. Upstream queries use DNS-over-TLS, so your ISP does not see plain-text lookups.
+
+<img src="screenshots/dns-settings.png" alt="DNS settings with upstream resolvers and encrypted DNS">
+
+</td>
+</tr>
+</table>
+
 <div align="center">
 <img src="screenshots/dashboard.png" alt="Dashboard with service status, device counts and subnet utilization" width="100%">
 </div>
@@ -106,7 +149,8 @@ Switch language and theme from any page; the choice is saved on your account. Ac
 - **Reservations and subnets** without hand-editing: pool ranges, routers, DNS, NTP, PXE boot options, interface tags, bulk delete, and a raw editor for everything else.
 - **AI assistant (optional).** Plug in your own Ollama server and ask questions about your config, leases and logs from any page. See [Ask your DHCP server questions](#ask-your-dhcp-server-questions).
 - **DHCP Event Log and Wall of Shame.** Browse parsed DHCP log events, and see the devices causing the most DHCPNAKs, IP changes and abandoned leases.
-- **Kea first.** Kea DHCPv4 is the supported server. isc-dhcp-server still works with `SANDIA_DHCP_BACKEND=isc` but is no longer supported - see [migrating](INSTRUCTIONS.md#migrating-from-isc-dhcp-server).
+- **Front end for Kea and Unbound.** Kea DHCPv4 is the supported DHCP server and Unbound the supported DNS server; install either or both, and Sandia shows the pages of whatever is present.
+- **Kea first.** Kea DHCPv4 is the supported DHCP server. isc-dhcp-server still works with `SANDIA_DHCP_BACKEND=isc` but is no longer supported - see [migrating](INSTRUCTIONS.md#migrating-from-isc-dhcp-server).
 - **Built for admins.** Role-based access (admin / operator / viewer), an audit log of every change, login rate limiting, and HTTPS by default with an auto-generated certificate.
 
 ## Install

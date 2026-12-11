@@ -561,6 +561,7 @@ async def blocklists_page(
                 "state_known": known,
             }
         )
+    rows.sort(key=lambda row: not row["enabled"])  # disabled lists last, otherwise in file order
     return render(
         request,
         "dns/blocklists.html",

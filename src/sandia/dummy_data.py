@@ -6,6 +6,7 @@ from sqlmodel import Session, select
 
 from .config import Settings
 from .dns.config_file import render_dns_config
+from .dns.lists import ListInfo, ListState, save_state
 from .dns.model import Blocklist, DnsConfig, Record, Upstream
 from .models import DnsStatSample
 
@@ -233,8 +234,16 @@ def _dummy_dns_config() -> DnsConfig:
             "@@||ok.tracker.example^",
             "192.168.50.51 nas.lan",
         ],
-        records=[Record("printer.lan", "A", "192.168.50.50", 300, True)],
-        blocklists=[Blocklist("rpz.example-ads.test", "https://example.invalid/ads.rpz")],
+        records=[
+            Record("printer.lan", "A", "192.168.50.50", 300, True),
+            Record("*.home.lan", "A", "192.168.50.10", 60),
+            Record("files.lan", "CNAME", "nas.lan", 300),
+        ],
+        blocklists=[
+            Blocklist("adguard-dns-filter.rpz.sandia", "", managed=True),
+            Blocklist("adaway.rpz.sandia", "", managed=True),
+            Blocklist("old-list.rpz.sandia", "", managed=True, enabled=False),
+        ],
     )
 
 
@@ -297,6 +306,43 @@ def seed_dummy_dns(settings: Settings, engine) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     if not settings.unbound_conf_path.exists():
         settings.unbound_conf_path.write_text(render_dns_config(_dummy_dns_config()))
+    if not (settings.data_dir / "dns-lists.json").exists():
+        now = int(time.time())
+        save_state(
+            settings,
+            ListState(
+                "daily",
+                {
+                    "adguard-dns-filter": ListInfo(
+                        "AdGuard DNS filter",
+                        "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt",
+                        202239,
+                        2,
+                        880,
+                        updated=now - 5 * 3600,
+                        checked=now - 600,
+                    ),
+                    "adaway": ListInfo(
+                        "AdAway default blocklist",
+                        "https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt",
+                        6540,
+                        0,
+                        12,
+                        updated=now - 3 * 86400,
+                        checked=now - 600,
+                    ),
+                    "old-list": ListInfo(
+                        "Old list",
+                        "https://example.invalid/old.txt",
+                        1200,
+                        0,
+                        0,
+                        updated=now - 20 * 86400,
+                        checked=now - 20 * 86400,
+                    ),
+                },
+            ),
+        )
     if not settings.dns_log_path.exists():
         settings.dns_log_path.write_text(_dummy_dns_log(datetime.now()))
     if not settings.dns_dummy_stats_path.exists():
