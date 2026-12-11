@@ -620,7 +620,8 @@ def test_lease_sync_makes_a_restricted_key_and_refuses_bad_input(dns_settings, a
     import html
 
     page = html.unescape(admin.get("/dns/integrations").text)
-    assert 'restrict,command="cat /var/lib/kea/kea-leases4.csv" ssh-ed25519 ' in page and "PRIVATE KEY" not in page
+    assert "echo 'restrict,command=\"cat /var/lib/kea/kea-leases4.csv\" ssh-ed25519 " in page and "authorized_keys" in page and "PRIVATE KEY" not in page
+    assert "refused the key" in leasesync.hint("root@h: Permission denied (publickey).") and leasesync.hint("something unknown") == ""
     for host, user, path in [("-oProxyCommand=x", "root", "/var/lib/kea/kea-leases4.csv"), ("h", "root", "/etc/../shadow"), ("h", "a b", "/x"), ("h", "root", "/x;reboot")]:
         admin.post("/dns/integrations", data={"host": host, "port": "22", "ssh_user": user, "path": path, "schedule": "off"})
         assert leasesync.load(dns_settings).host == ""

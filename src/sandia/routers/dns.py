@@ -1246,7 +1246,8 @@ async def lease_sync_page(
         config=config,
         schedules=list(leasesync.SCHEDULES),
         public_key=leasesync.public_key(settings),
-        authorized_line=leasesync.authorized_line(settings, config),
+        commands=leasesync.install_commands(settings, config),
+        hint=_(leasesync.hint(config.last_error)) if leasesync.hint(config.last_error) else "",
         last_ok=_when(config.last_ok),
         last_try=_when(config.last_try),
     )

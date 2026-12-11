@@ -114,6 +114,35 @@ def authorized_line(settings: Settings, config: SyncConfig) -> str:
     return f'restrict,command="cat {config.path}" {key}' if key else ""
 
 
+def install_commands(settings: Settings, config: SyncConfig) -> str:
+    """What to paste into a shell on the Kea machine, as the user Sandia logs in as."""
+    line = authorized_line(settings, config)  # validated path and a base64 key: safe inside single quotes
+    if not line:
+        return ""
+    return (
+        "mkdir -p ~/.ssh && chmod 700 ~/.ssh\n"
+        f"echo '{line}' >> ~/.ssh/authorized_keys\n"
+        "chmod 600 ~/.ssh/authorized_keys"
+    )
+
+
+# ssh's own error text -> what usually causes it. Shown next to the error, never instead of it.
+HINTS = (
+    ("REMOTE HOST IDENTIFICATION HAS CHANGED", "The machine's host key changed since the first connection. If that is expected, save the host or port again here to trust the new key."),
+    ("Host key verification failed", "The machine's host key does not match the one remembered. Save the host or port again here to trust it afresh."),
+    ("Permission denied", "The Kea machine refused the key. Check that the command above was run as this user, and that the user name here is right."),
+    ("Connection refused", "Nothing is listening on that port. Check the host and the SSH port."),
+    ("timed out", "The machine did not answer. Check the host, the port and any firewall."),
+    ("Could not resolve", "The host name was not found. Use its IP address, or check the name."),
+    ("No route to host", "This machine cannot reach that address."),
+    ("No such file", "The lease file path does not exist on that machine."),
+)  # fmt: skip
+
+
+def hint(error: str) -> str:
+    return next((text for needle, text in HINTS if needle.lower() in error.lower()), "")
+
+
 async def _ssh(settings: Settings, config: SyncConfig) -> str:
     if not _file(settings, "id_ed25519").exists():
         raise SyncError("Generate a key first.")
