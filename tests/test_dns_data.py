@@ -1,9 +1,10 @@
 from pathlib import Path
 
-from sqlmodel import Session, SQLModel, create_engine
+from sqlmodel import Session, SQLModel, create_engine, select
 
 from sandia.dns.querylog import filter_queries, parse_query_log
 from sandia.dns.stats import history, parse_stats, record_sample, summarize
+from sandia.models import DnsStatSample
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -68,3 +69,13 @@ def test_history_uses_deltas_and_handles_an_unbound_restart():
         series = history(session, since=base - 60, buckets=4)
     # 30 + 60 over the first two intervals, then a restart: the new counter is all new traffic.
     assert sum(bucket["queries"] for bucket in series) == 30 + 60 + 20
+
+
+def test_old_samples_are_pruned_by_the_chosen_retention():
+    engine = create_engine("sqlite://")
+    SQLModel.metadata.create_all(engine)
+    now = 10_000_000
+    with Session(engine) as session:
+        record_sample(session, {"time.up": 1, "total.num.queries": 1}, now=now - 8 * 86400, keep_days=90)
+        record_sample(session, {"time.up": 2, "total.num.queries": 2}, now=now - 3600, keep_days=7)
+        assert [s.up for s in session.exec(select(DnsStatSample))] == [2]

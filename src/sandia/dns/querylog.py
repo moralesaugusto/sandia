@@ -23,6 +23,7 @@ from datetime import datetime
 
 from ..config import JOURNAL, Settings
 from ..diagnostics.dhcp_log import MAX_LOG_BYTES, read_journal, tail
+from . import retention
 
 # Local-zone actions that answer without asking an upstream; "transparent"
 # and "static" match without blocking anything.
@@ -151,11 +152,12 @@ def clear_log(settings: Settings) -> None:
 def load_dns_queries(settings: Settings) -> tuple[list[DnsQuery], str | None]:
     """(queries oldest first, reason the log is unavailable or None)."""
     queries, unavailable = _read_queries(settings)
+    oldest = time.time() - retention.get(settings) * 86400
     try:
-        cleared = int(cleared_file(settings).read_text())
+        oldest = max(oldest, int(cleared_file(settings).read_text()))
     except (OSError, ValueError):
-        return queries, unavailable
-    return [q for q in queries if q.epoch >= cleared], unavailable
+        pass
+    return [q for q in queries if q.epoch >= oldest], unavailable
 
 
 def _read_queries(settings: Settings) -> tuple[list[DnsQuery], str | None]:

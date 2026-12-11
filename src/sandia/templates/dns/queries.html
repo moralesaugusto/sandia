@@ -15,6 +15,7 @@
 {% endif %}
 <form id="dns-filter-form" class="flex flex-wrap items-center gap-3 mb-4" hx-get="/dns/queries/table" hx-target="#dns-table" hx-swap="innerHTML"
   hx-trigger="keyup changed delay:300ms from:input[name='q'], search from:input[name='q'], change from:select">
+  {% if not oui_cached %}<p class="w-full text-xs text-slate-500">{{ _("Vendor names come from a short built-in list. Download the full IEEE registry with Update OUI database on the About page.") }} <a href="/about" class="text-emerald-400 hover:underline">{{ _("About") }}</a></p>{% endif %}
   <div class="relative w-full max-w-sm">
     <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">{{ icon('search', 'w-4 h-4') }}</span>
     <input type="search" name="q" value="{{ q }}" placeholder="{{ _('Search domain, client or MAC...') }}" class="w-full rounded-lg bg-slate-800 border border-slate-700 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">

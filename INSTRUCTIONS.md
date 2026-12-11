@@ -129,7 +129,7 @@ git clone -b beta https://github.com/moralesaugusto/sandia.git /opt/sandia
 /opt/sandia/install.sh --with both      # or --with kea, or --with unbound
 ```
 
-It prints the URL and the generated admin password. Kea listens on no interface and Unbound on localhost only until you configure them in Sandia.
+It prints the URL and the generated admin password. Debian's Unbound listens on localhost only until you save a DNS change in Sandia; Sandia's defaults then listen on all interfaces and allow all clients, so narrow them in DNS > Settings if the machine is reachable from untrusted networks.
 
 ### Machine that already runs Sandia from `main`
 

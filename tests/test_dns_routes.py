@@ -1,3 +1,5 @@
+import re
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -6,6 +8,7 @@ from sqlmodel import Session, select
 
 from sandia.dhcpd import apply as apply_module
 from sandia.dns.config_file import parse_dns_config, render_dns_config
+from sandia.dns.lists import ListState, save_state
 from sandia.dns.model import DnsConfig
 from sandia.models import AuditLog
 
@@ -19,10 +22,18 @@ def dns_settings(settings, tmp_path):
     folder.chmod(0o755)  # Sandia refuses to write into a group-writable directory
     settings.dns_enabled = True
     settings.unbound_conf_path = folder / "zz-sandia.conf"
-    settings.unbound_conf_path.write_text(render_dns_config(DnsConfig(rules=["||tracker.example^"])))
+    # An existing, locked-down install: loopback only and no lists (the fresh-install defaults are open).
+    config = DnsConfig(listen=["127.0.0.1"], access=[("127.0.0.0/8", "allow")], rules=["||tracker.example^"], blocklists=[])
+    settings.unbound_conf_path.write_text(render_dns_config(config))
+    save_state(settings, ListState())
     settings.unbound_tls_dir = folder
     settings.unbound_control_socket = folder / "control"
-    settings.dns_log_path = FIXTURES / "sample_unbound.log"
+    # The fixture's lines have no year; date them two days ago so they are inside the
+    # default retention and outside a 24 hour one, whatever time of day the test runs.
+    two_days_ago = f"{datetime.now() - timedelta(days=2):%b %d}"
+    text = re.sub(r"(?m)^[A-Z][a-z]{2} +\d+ ", two_days_ago + " ", (FIXTURES / "sample_unbound.log").read_text())
+    settings.dns_log_path = tmp_path / "unbound.log"
+    settings.dns_log_path.write_text(text)
     return settings
 
 
@@ -287,9 +298,10 @@ def test_advanced_options_are_saved_only_when_they_differ(dns_settings, admin_cl
 
 def _log_with_client(settings, tmp_path):
     log = tmp_path / "client.log"
+    day = f"{datetime.now() - timedelta(days=2):%b %d}"
     log.write_text(
-        "Dec 11 04:04:39 host unbound[1]: [1:0] query: 192.168.1.50 nas.example. A IN\n"
-        "Dec 11 04:04:39 host unbound[1]: [1:0] reply: 192.168.1.50 nas.example. A IN NOERROR 0.01 0 50\n"
+        f"{day} 04:04:39 host unbound[1]: [1:0] query: 192.168.1.50 nas.example. A IN\n"
+        f"{day} 04:04:39 host unbound[1]: [1:0] reply: 192.168.1.50 nas.example. A IN NOERROR 0.01 0 50\n"
     )
     settings.dns_log_path = log
 
@@ -512,3 +524,74 @@ def test_a_list_can_be_disabled_and_enabled_again(dns_settings, admin_client, li
     submit(admin_client, "/dns/blocklists/toggle", data={"name": zone})
     assert [(b.name, b.enabled) for b in _live(dns_settings).blocklists] == [(zone, True)]
     assert admin_client.post("/dns/blocklists/toggle", data={"name": "nope"}).status_code == 404
+
+
+def test_a_fresh_install_offers_the_two_adguard_lists_switched_off(dns_settings, admin_client, list_source):
+    dns_settings.unbound_conf_path.unlink()
+    (dns_settings.data_dir / "dns-lists.json").unlink()
+    page = admin_client.get("/dns/blocklists").text
+    assert "filter_1.txt" in page and "filter_2.txt" in page and page.count("Disabled") == 2
+    assert list_source["calls"] == 0  # nothing is downloaded until a list is enabled
+    zone = "adguard-dns-filter.rpz.sandia"
+    submit(admin_client, "/dns/blocklists/toggle", data={"name": zone})
+    assert list_source["calls"] == 1 and [b.name for b in _live(dns_settings).blocklists if b.enabled] == [zone]
+
+
+def test_retention_is_chosen_hides_old_queries_and_can_be_wiped(dns_settings, admin_client):
+    from sandia.dns import retention
+
+    assert retention.get(dns_settings) == 30
+    assert 'name="days"' in admin_client.get("/dns/settings").text
+    submit(admin_client, "/dns/retention", data={"days": "7"})
+    assert retention.get(dns_settings) == 7
+    assert admin_client.post("/dns/retention", data={"days": "5"}).status_code == 422
+    # The fixture log is old, so a 24 hour window shows none of it.
+    submit(admin_client, "/dns/retention", data={"days": "1"})
+    assert "nas.lan" not in admin_client.get("/dns/queries").text
+    response = admin_client.post("/dns/stats/reset", data={"back": "/dns/settings"})
+    assert response.headers["location"] == "/dns/settings"
+    assert admin_client.post("/dns/stats/reset", data={"back": "https://evil.example"}).headers["location"] == "/dns"
+
+
+def test_the_vendor_registry_is_fetched_once_at_start_when_missing(app, settings, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from sandia import oui_cache
+
+    started = []
+    monkeypatch.setattr(oui_cache, "start_refresh", lambda data_dir: started.append(data_dir))
+    with TestClient(app):
+        pass
+    assert started == [settings.data_dir]  # nothing cached in a fresh data directory
+    page = make_client(app)
+    login(page, "admin", "admin-pass-123")
+    assert "short built-in list" in page.get("/leases").text and "short built-in list" in page.get("/devices").text
+
+
+BASE_SETTINGS = {"listen": "127.0.0.1", "access": "127.0.0.0/8 allow", "cache_min_ttl": "0", "cache_max_ttl": "86400", "msg_cache_size": "4m", "rrset_cache_size": "8m"}
+
+
+def test_encrypted_providers_are_toggles_that_add_their_servers(dns_settings, admin_client, monkeypatch):
+    from sandia.dns import upstreams
+
+    async def trust(text, reachable_only=False):  # no network in tests: take the "address name" lines as given
+        return [upstreams.Upstream(*line.split()) for line in upstreams.split_lines(text)]
+
+    monkeypatch.setattr(upstreams, "parse_encrypted", trust)
+    submit(admin_client, "/dns/settings", data={**BASE_SETTINGS, "provider": ["cloudflare", "google"], "upstreams_encrypted": "9.9.9.9 dns.quad9.net"})
+    saved = sorted((u.address, u.tls_name) for u in _live(dns_settings).upstreams)
+    assert saved == sorted([("1.1.1.1", "cloudflare-dns.com"), ("1.0.0.1", "cloudflare-dns.com"), ("8.8.8.8", "dns.google"), ("8.8.4.4", "dns.google"), ("9.9.9.9", "dns.quad9.net")])
+    page = admin_client.get("/dns/settings").text
+    assert page.count('name="provider"') == 3 and page.count('name="provider" value="cloudflare" class="peer sr-only" checked') == 1
+    assert "9.9.9.9 dns.quad9.net" in page and "1.1.1.1 cloudflare-dns.com</textarea>" not in page  # typed line stays, provider lines do not
+    submit(admin_client, "/dns/settings", data={**BASE_SETTINGS, "provider": ["quad9"]})
+    assert sorted(u.address for u in _live(dns_settings).upstreams) == ["149.112.112.112", "9.9.9.9"]
+
+
+def test_upstream_selection_mode_sets_the_fastest_server_share(dns_settings, admin_client):
+    submit(admin_client, "/dns/settings", data={**BASE_SETTINGS, "upstream_mode": "fastest"})
+    assert _live(dns_settings).options["fast-server-permil"] == ["900"]
+    assert "fast-server-permil: 900" in dns_settings.unbound_conf_path.read_text()
+    assert '<option value="fastest" selected' in admin_client.get("/dns/settings").text
+    submit(admin_client, "/dns/settings", data={**BASE_SETTINGS, "upstream_mode": "spread"})
+    assert "fast-server-permil" not in dns_settings.unbound_conf_path.read_text()

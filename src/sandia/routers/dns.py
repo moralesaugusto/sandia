@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, delete
 
+from .. import oui_cache
 from ..audit import log_action
 from ..config import Settings, get_settings
 from ..db import get_session
@@ -20,7 +21,7 @@ from ..dhcpd.apply import (
 from ..dhcpd.backend import load_current_leases, load_lease_records
 from ..dhcpd.parser import ParseError
 from ..diff import unified_diff_lines
-from ..dns import certs, lists, rules, upstreams
+from ..dns import certs, lists, retention, rules, upstreams
 from ..dns.config_file import parse_dns_config, render_dns_config
 from ..dns.ctrl import UnboundControlError, run_control
 from ..dns.health import check_dns
@@ -45,7 +46,7 @@ from ..rendering import render, set_flash
 from ..security import require_login, require_role
 
 MAX_ROWS = 500
-RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
+RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400}
 
 
 def _require_dns(
@@ -158,6 +159,7 @@ async def overview(
         top_clients=top(queries, lambda q: q.client),
         client_names=_client_names(settings),
         client_macs=_client_macs(settings),
+        oui_cached=oui_cache.status(settings.data_dir).cached,
     )
 
 
@@ -174,6 +176,7 @@ def _query_context(
         "log_unavailable": unavailable,
         "client_names": _client_names(settings),
         "client_macs": macs,
+        "oui_cached": oui_cache.status(settings.data_dir).cached,
     }
 
 
@@ -742,6 +745,10 @@ async def blocklist_toggle(
     if target is None:
         raise HTTPException(status_code=404)
     target.enabled = not target.enabled
+    if target.enabled and target.managed and not lists.zone_path(settings, target.slug).exists():
+        outcome = await lists.refresh(settings, target.slug, reload=False, force=True)  # first use: nothing downloaded yet
+        if outcome.status == "error":
+            return _blocklist_error(request, _("The list was not enabled: {error}", error=outcome.message))
     return _propose(
         request, session, settings, user, config,
         "dns_blocklist_enable" if target.enabled else "dns_blocklist_disable", name,
@@ -788,12 +795,17 @@ async def _form_upstreams(plain: str, encrypted: str, reachable_only: bool = Fal
     return found
 
 
+FASTEST_PERMIL = "900"  # Unbound's own example for "mostly the fastest servers"
+
+
 async def _form_options(request: Request) -> dict[str, list[str]]:
     """The extra options from the form, keeping only those that differ from
     Unbound's default."""
     form = await request.form()
     chosen: dict[str, list[str]] = {}
     for option in OPTIONS:
+        if option.key == "fast-server-permil":
+            continue  # set by the upstream selection on the Upstream resolvers card
         field = f"opt__{option.key}"
         if option.kind == "bool":
             values = ["yes" if field in form else "no"]
@@ -814,12 +826,13 @@ async def upstreams_check(
     request: Request,
     upstreams_plain: str = Form(""),
     upstreams_encrypted: str = Form(""),
+    provider: list[str] = Form([]),
     user: User = Depends(require_role("operator")),
     session: Session = Depends(get_session),
 ):
     """Tests each upstream as typed in the form (nothing is saved)."""
     try:
-        servers = await _form_upstreams(upstreams_plain, upstreams_encrypted)
+        servers = await _form_upstreams(upstreams_plain, upstreams.merge_providers(upstreams_encrypted, provider))
     except ValueError as exc:
         return render(request, "dns/_upstream_check.html", user=user, results=[], error=str(exc))
     results = await upstreams.check_upstreams(servers)
@@ -846,24 +859,42 @@ async def log_clear(
 @router.post("/stats/reset")
 async def stats_reset(
     request: Request,
+    back: str = Form("/dns"),
     user: User = Depends(require_role("operator")),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
     """Resets Unbound's counters, deletes the history and hides the logged
     queries the top lists are built from."""
+    destination = back if back == "/dns/settings" else "/dns"
     try:
         await run_control(settings, "stats")
     except UnboundControlError as exc:
         log_action(session, request, user, "dns_stats_reset_failed", str(exc), success=False)
         set_flash(request, _("Reset failed: {error}", error=str(exc)), kind="error")
-        return RedirectResponse("/dns", status_code=303)
+        return RedirectResponse(destination, status_code=303)
     session.exec(delete(DnsStatSample))
     session.commit()
     clear_log(settings)
     log_action(session, request, user, "dns_stats_reset", "")
     set_flash(request, _("Statistics reset."))
-    return RedirectResponse("/dns", status_code=303)
+    return RedirectResponse(destination, status_code=303)
+
+
+@router.post("/retention")
+async def retention_save(
+    request: Request,
+    days: int = Form(...),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    if days not in retention.CHOICES:
+        raise HTTPException(status_code=422)
+    retention.save(settings, days)
+    log_action(session, request, user, "dns_retention", f"{days} days")
+    set_flash(request, _("Statistics and queries are kept for {days} days.", days=days))
+    return RedirectResponse("/dns/settings", status_code=303)
 
 
 @router.post("/cert/generate")
@@ -906,6 +937,7 @@ async def settings_page(
     settings: Settings = Depends(get_settings),
 ):
     config = _load(settings)
+    active, shown_encrypted = upstreams.active_providers(config.upstreams)
     cert_path = (
         Path(config.tls_cert) if config.tls_cert else certs.cert_paths(settings)[0]
     )
@@ -915,12 +947,15 @@ async def settings_page(
         "dns/settings.html",
         user=user,
         config=config,
+        retention_days=retention.get(settings),
+        retention_choices=retention.CHOICES,
         listen_text="\n".join(config.listen),
         access_text="\n".join(f"{subnet} {action}" for subnet, action in config.access),
         plain_text="\n".join(u.address for u in config.upstreams if not u.tls_name),
-        encrypted_text="\n".join(
-            f"{u.address} {u.tls_name}" for u in config.upstreams if u.tls_name
-        ),
+        providers=upstreams.PROVIDERS,
+        active_providers=active,
+        encrypted_text=shown_encrypted,
+        upstream_mode="fastest" if config.options.get("fast-server-permil", ["0"])[0] != "0" else "spread",
         block_modes=list(BLOCK_MODES),
         groups=GROUPS,
         options=OPTIONS,
@@ -946,6 +981,8 @@ async def settings_save(
     access: str = Form(""),
     upstreams_plain: str = Form(""),
     upstreams_encrypted: str = Form(""),
+    provider: list[str] = Form([]),
+    upstream_mode: str = Form("spread"),
     cache_min_ttl: int = Form(0),
     cache_max_ttl: int = Form(86400),
     msg_cache_size: str = Form("4m"),
@@ -971,8 +1008,12 @@ async def settings_save(
             subnet, _sep, action = line.partition(" ")
             access_rows.append((subnet, action.strip() or "allow"))
         config.access = access_rows
-        config.upstreams = await _form_upstreams(upstreams_plain, upstreams_encrypted, True)
+        config.upstreams = await _form_upstreams(
+            upstreams_plain, upstreams.merge_providers(upstreams_encrypted, provider), True
+        )
         config.options = await _form_options(request)
+        if upstream_mode == "fastest":
+            config.options["fast-server-permil"] = [FASTEST_PERMIL]
     except ValueError as exc:
         set_flash(request, str(exc), kind="error")
         return RedirectResponse("/dns/settings", status_code=303)

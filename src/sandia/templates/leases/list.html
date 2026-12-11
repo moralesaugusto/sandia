@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ _("Leases") }} - Sandia{% endblock %}
 {% block content %}
+{% if not oui_cached() %}<p class="text-xs text-slate-500 mb-3">{{ _("Vendor names come from a short built-in list. Download the full IEEE registry with Update OUI database on the About page.") }} <a href="/about" class="text-emerald-400 hover:underline">{{ _("About") }}</a></p>{% endif %}
 <div class="flex items-center justify-between mb-6">
   <h1 class="text-xl font-semibold">{{ _("Leases") }}</h1>
   <div class="flex items-center gap-4">

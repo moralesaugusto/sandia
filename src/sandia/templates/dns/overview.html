@@ -14,7 +14,8 @@
   <table class="w-full text-sm"><tbody class="divide-y divide-slate-800">
     {% for value, count in rows %}
     <tr class="cursor-context-menu hover:bg-slate-800/60" oncontextmenu="openContextMenu(event, '/dns/menu?{{ 'client' if kind == 'client' else 'name' }}={{ value | urlencode }}')">
-      <td class="py-1.5 pr-2 font-mono truncate max-w-[16rem]"><a href="/dns/queries?q={{ value | urlencode }}" class="hover:text-emerald-400">{{ value }}</a>{% if kind == 'client' and client_names.get(value) %} <span class="text-slate-500 font-sans">{{ client_names[value] }}</span>{% endif %}</td>
+      <td class="py-1.5 pr-2 font-mono truncate max-w-[16rem]"><a href="/dns/queries?q={{ value | urlencode }}" class="hover:text-emerald-400">{{ value }}</a>{% if kind == 'client' and client_names.get(value) %} <span class="text-slate-500 font-sans">{{ client_names[value] }}</span>{% endif %}
+        {% if kind == 'client' and client_macs.get(value) %}<div class="text-xs text-slate-500 font-sans">{{ client_macs[value] }}{% set vendor = client_macs[value] | vendor %}{% if vendor %} &middot; {{ vendor }}{% endif %}</div>{% endif %}</td>
       <td class="py-1.5 text-right text-slate-400">{{ count }}</td>
     </tr>
     {% else %}
@@ -87,6 +88,9 @@
   {{ toplist(_("Top blocked domains"), top_blocked, "name", _("Nothing blocked in the log.")) }}
   {{ toplist(_("Top clients"), top_clients, "client", _("No queries in the log.")) }}
 </div>
+{% if not oui_cached %}
+<div class="rounded-md px-3 py-2 mb-4 text-sm bg-slate-900 text-slate-400 border border-slate-800">{{ _("Vendor names come from a short built-in list. Download the full IEEE registry with Update OUI database on the About page.") }} <a href="/about" class="text-emerald-400 hover:underline">{{ _("About") }}</a></div>
+{% endif %}
 {% if log_unavailable %}
 <div class="rounded-md px-3 py-2 mb-4 text-sm bg-slate-900 text-slate-400 border border-slate-800">{{ log_unavailable }}</div>
 {% elif not window %}

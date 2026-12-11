@@ -92,7 +92,7 @@ def _split_clauses(text: str) -> list[tuple[str, list[str]]]:
 
 
 def parse_dns_config(text: str) -> DnsConfig:
-    config = DnsConfig(listen=[], access=[], log_queries=False)
+    config = DnsConfig(listen=[], access=[], blocklists=[], log_queries=False)
     extra_clauses: list[str] = []
     for name, lines in _split_clauses(text):
         if name == "server":

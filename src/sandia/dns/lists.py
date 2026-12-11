@@ -26,7 +26,7 @@ from ..config import Settings
 from ..dhcpd.parser import ParseError
 from .adguard import build_zone, parse_list
 from .ctrl import UnboundControlError, run_control
-from .model import LIST_FILE_PREFIX, ZONE_SUFFIX
+from .model import DEFAULT_LISTS, LIST_FILE_PREFIX, ZONE_SUFFIX
 
 log = logging.getLogger(__name__)
 MAX_BYTES = 64 * 1024 * 1024
@@ -64,6 +64,8 @@ def _state_path(settings: Settings) -> Path:
 
 
 def load_state(settings: Settings) -> ListState:
+    if not _state_path(settings).exists():
+        return ListState(lists={slug: ListInfo(title, url) for slug, (title, url) in DEFAULT_LISTS.items()})
     try:
         raw = json.loads(_state_path(settings).read_text())
         schedule = raw.get("schedule", "off")

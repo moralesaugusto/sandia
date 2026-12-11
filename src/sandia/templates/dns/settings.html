@@ -21,15 +21,35 @@
 
   <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
     <h2 class="font-semibold">{{ _("Upstream resolvers") }}</h2>
+    <div>
+      <p class="text-sm text-slate-400 mb-2">{{ _("Encrypted DNS providers (DNS-over-TLS, port 853)") }}</p>
+      <div class="flex flex-wrap gap-x-6 gap-y-2">
+        {% for key, (name, lines) in providers.items() %}
+        <label class="flex items-center gap-2 text-sm cursor-pointer" title="{{ lines | join(', ') }}">
+          <input type="checkbox" name="provider" value="{{ key }}" class="peer sr-only" {% if key in active_providers %}checked{% endif %}>
+          <span class="relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-slate-700 transition-colors peer-checked:bg-emerald-600 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 after:content-[''] after:absolute after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4"></span>
+          {{ name }}
+        </label>
+        {% endfor %}
+      </div>
+    </div>
     <div class="grid md:grid-cols-2 gap-4">
       <div><label class="block text-sm text-slate-400 mb-1">{{ _("Regular DNS (one address per line)") }}</label>
         <textarea name="upstreams_plain" rows="3" class="{{ input }} font-mono" placeholder="1.1.1.1&#10;9.9.9.9">{{ plain_text }}</textarea></div>
       <div><label class="block text-sm text-slate-400 mb-1">{{ _("Encrypted DNS (TLS or HTTPS address, one per line)") }}</label>
         <textarea name="upstreams_encrypted" rows="3" class="{{ input }} font-mono" placeholder="https://cloudflare-dns.com/dns-query&#10;https://dns.quad9.net/dns-query&#10;1.1.1.1 cloudflare-dns.com">{{ encrypted_text }}</textarea></div>
     </div>
+    <div>
+      <label class="block text-sm text-slate-400 mb-1">{{ _("When there are several upstreams") }}</label>
+      <select name="upstream_mode" class="{{ input }} max-w-md">
+        <option value="spread" {% if upstream_mode == 'spread' %}selected{% endif %}>{{ _("Spread queries over all of them (default)") }}</option>
+        <option value="fastest" {% if upstream_mode == 'fastest' %}selected{% endif %}>{{ _("Prefer the fastest ones") }}</option>
+      </select>
+      <p class="text-xs text-slate-500 mt-1">{{ _("Unbound sends each query to one upstream, not to several at once, and tries another if it does not answer. It cannot query upstreams in parallel. Preferring the fastest sends most queries to the three fastest.") }}</p>
+    </div>
     <p class="text-xs text-slate-500">{{ _("Use one field or the other. Unbound can forward only over DNS-over-TLS, so an https:// or tls:// address is used as DNS-over-TLS to that host on port 853, and its addresses are looked up when you save. With none, Unbound resolves from the root servers.") }}</p>
     {% if user.role in ('admin', 'operator') %}
-    <div><button type="button" hx-post="/dns/upstreams/check" hx-include="[name='csrf_token'], [name='upstreams_plain'], [name='upstreams_encrypted']" hx-target="#upstream-check" hx-swap="innerHTML" hx-indicator="#upstream-check"
+    <div><button type="button" hx-post="/dns/upstreams/check" hx-include="[name='csrf_token'], [name='upstreams_plain'], [name='upstreams_encrypted'], [name='provider']" hx-target="#upstream-check" hx-swap="innerHTML" hx-indicator="#upstream-check"
       class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Check servers") }}</button>
       <div id="upstream-check" class="mt-3 text-sm"></div></div>
     {% endif %}
@@ -74,7 +94,7 @@
     {% for group in groups %}
     <h3 class="text-sm font-semibold text-slate-300 mt-4 mb-2">{{ _(group) }}</h3>
     <div class="grid md:grid-cols-2 gap-3">
-      {% for o in options if o.group == group %}
+      {% for o in options if o.group == group and o.key != 'fast-server-permil' %}
         {% if o.kind == 'bool' %}
           {{ check("opt__" ~ o.key, _(o.label), values[o.key] == ['yes'], _(o.hint) if o.hint else "") }}
         {% elif o.kind in ('networks', 'domains') %}
@@ -117,6 +137,24 @@
   </form>
   <p class="text-xs text-slate-500">{{ _("Self-signed, ECDSA P-384 with SHA-384, valid for 825 days. The host name and addresses of this machine are always included.") }}</p>
   {% endif %}
+</section>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-5 mt-6 max-w-3xl">
+  <h2 class="font-semibold mb-2">{{ _("Statistics and query history") }}</h2>
+  <p class="text-sm text-slate-400 mb-3">{{ _("Statistics history is stored by Sandia for this long. Queries come from the system journal: Sandia shows the ones from this period, but how many the journal still holds depends on its own size limits.") }}</p>
+  {% if user.role in ('admin', 'operator') %}
+  <div class="flex flex-wrap items-end gap-4">
+    <form method="post" action="/dns/retention" class="flex items-end gap-3">{{ csrf_input() }}
+      <div><label class="block text-sm text-slate-400 mb-1">{{ _("Keep for") }}</label>
+        <select name="days" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm">
+          {% for d in retention_choices %}<option value="{{ d }}" {% if d == retention_days %}selected{% endif %}>{{ _("{n} days", n=d) if d > 1 else _("24 hours") }}</option>{% endfor %}
+        </select></div>
+      <button class="bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ _("Save") }}</button>
+    </form>
+    <form method="post" action="/dns/stats/reset" onsubmit="return confirm({{ _('Delete all statistics and hide all logged queries? This cannot be undone.') | tojson | forceescape }});">{{ csrf_input() }}<input type="hidden" name="back" value="/dns/settings">
+      <button class="flex items-center gap-1.5 bg-red-900 hover:bg-red-800 text-red-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('trash', 'w-4 h-4') }} {{ _("Wipe all statistics and queries") }}</button></form>
+  </div>
+  {% else %}<p class="text-sm text-slate-300">{{ _("Kept for {n} days.", n=retention_days) }}</p>{% endif %}
 </section>
 
 <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 mt-6 max-w-3xl">

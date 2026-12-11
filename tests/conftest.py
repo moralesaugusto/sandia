@@ -80,6 +80,8 @@ def app(settings, monkeypatch):
             return apply_module.CommandResult(ok=True, stdout="ok", stderr="")
         if args[:1] == ("systemctl",):
             return apply_module.CommandResult(ok=True, stdout="active", stderr="")
+        if args[:1] == ("journalctl",):
+            return apply_module.CommandResult(ok=True, stdout="", stderr="")
         raise AssertionError(f"unexpected command in tests: {args}")
 
     monkeypatch.setattr(apply_module, "_run", fake_run)

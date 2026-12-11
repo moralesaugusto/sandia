@@ -12,10 +12,10 @@ from itertools import pairwise
 from sqlmodel import Session, col, select
 
 from ..models import DnsStatSample
+from . import retention
 from .ctrl import UnboundControlError, run_control
 
 SAMPLE_INTERVAL = 60
-KEEP_SECONDS = 30 * 86400
 RCODES = ("NOERROR", "NXDOMAIN", "SERVFAIL", "REFUSED", "FORMERR")
 
 
@@ -94,7 +94,7 @@ async def read_stats(settings) -> dict[str, float]:
 
 
 def record_sample(
-    session: Session, stats: dict[str, float], now: float | None = None
+    session: Session, stats: dict[str, float], now: float | None = None, keep_days: int = 30
 ) -> None:
     now = now or time.time()
     session.add(
@@ -111,7 +111,7 @@ def record_sample(
         )
     )
     for old in session.exec(
-        select(DnsStatSample).where(DnsStatSample.ts < int(now) - KEEP_SECONDS)
+        select(DnsStatSample).where(DnsStatSample.ts < int(now) - keep_days * 86400)
     ):
         session.delete(old)
     session.commit()
@@ -163,7 +163,7 @@ async def sample_forever(settings, engine) -> None:
         try:
             stats = await read_stats(settings)
             with Session(engine) as session:
-                record_sample(session, stats)
+                record_sample(session, stats, keep_days=retention.get(settings))
         except UnboundControlError:
             pass  # Unbound is down or not installed; the Overview page says so
         await asyncio.sleep(SAMPLE_INTERVAL)

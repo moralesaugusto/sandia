@@ -214,11 +214,21 @@ async def _load_installed(settings: Settings, target: ConfigTarget, old: str, ne
     reloaded = await target.reload(old, new) if target.reload else None
     loaded = reloaded if reloaded is not None else await restart_service(settings, target)
     if not loaded.ok:
-        return (loaded.stderr or loaded.stdout).strip() or "systemctl restart failed", reloaded is not None
+        reason = (loaded.stderr or loaded.stdout).strip() or "systemctl restart failed"
+        return reason + await _journal_tail(settings, target), reloaded is not None
     status = await _settled_status(settings, target)
     if status != "active":
-        return f"{target.service_name} is '{status}' after restart", reloaded is not None
+        return f"{target.service_name} is '{status}' after restart" + await _journal_tail(settings, target), reloaded is not None
     return None, reloaded is not None
+
+
+async def _journal_tail(settings: Settings, target: ConfigTarget, lines: int = 8) -> str:
+    """The service's own last log lines. systemctl only says that the start
+    failed; the reason (a port in use, an unreadable key) is in the journal."""
+    if settings.dummy_data:
+        return ""
+    result = await _run("journalctl", "-u", _service_name(settings, target), "-n", str(lines), "--no-pager", "-o", "cat")
+    return f"\nLast log lines of {target.service_name}:\n{result.stdout.strip()}" if result.ok and result.stdout.strip() else ""
 
 
 SETTLE_SECONDS = 90

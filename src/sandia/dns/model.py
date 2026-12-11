@@ -6,6 +6,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 
 ZONE_SUFFIX = ".rpz.sandia"
+
+# Offered on a fresh install, switched off and not downloaded until enabled:
+# slug -> (title, url).
+DEFAULT_LISTS = {
+    "adguard-dns-filter": ("AdGuard DNS filter", "https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt"),
+    "adaway-default-blocklist": ("AdAway default blocklist", "https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt"),
+}
 LIST_FILE_PREFIX = "sandia-list-"
 DOT_PORT = 853
 DOH_PORT = 443
@@ -61,9 +68,10 @@ class Blocklist:
 
 @dataclass
 class DnsConfig:
-    listen: list[str] = field(default_factory=lambda: ["127.0.0.1", "::1"])
+    # Every interface and every client by default; narrow them on the DNS settings page.
+    listen: list[str] = field(default_factory=lambda: ["0.0.0.0", "::"])
     access: list[tuple[str, str]] = field(
-        default_factory=lambda: [("127.0.0.0/8", "allow"), ("::1/128", "allow")]
+        default_factory=lambda: [("0.0.0.0/0", "allow"), ("::/0", "allow")]
     )
     upstreams: list[Upstream] = field(
         default_factory=list
@@ -84,7 +92,9 @@ class DnsConfig:
     block_mode: str = "nxdomain"
     rules: list[str] = field(default_factory=list)  # AdGuard-syntax lines, see rules.py
     records: list[Record] = field(default_factory=list)
-    blocklists: list[Blocklist] = field(default_factory=list)
+    blocklists: list[Blocklist] = field(
+        default_factory=lambda: [Blocklist(slug + ZONE_SUFFIX, "", managed=True, enabled=False) for slug in DEFAULT_LISTS]
+    )
     # Extra `server:` options from options.py, as key -> values; only those
     # that differ from Unbound's default are present.
     options: dict[str, list[str]] = field(default_factory=dict)

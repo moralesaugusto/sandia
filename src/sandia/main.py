@@ -12,7 +12,7 @@ from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 from starlette.middleware.sessions import SessionMiddleware
 
-from . import __version__
+from . import __version__, oui_cache
 from .config import Settings
 from .csrf import csrf_input, template_csrf_token, verify_csrf
 from .db import create_db_engine
@@ -97,6 +97,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        # Without the full IEEE registry only about a hundred vendors are known,
+        # so fetch it once in the background. About > Update OUI database refreshes it.
+        if not settings.dummy_data and not oui_cache.status(settings.data_dir).cached:
+            oui_cache.start_refresh(settings.data_dir)
         # Unbound keeps only running totals; this builds the history graph.
         # The same task list runs the scheduled blocklist updates.
         background = (
@@ -123,6 +127,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.templates.env.globals["utilization_color"] = utilization_color
     app.state.templates.env.globals["max_cells"] = MAX_CELLS
     app.state.templates.env.filters["vendor"] = lookup_vendor
+    app.state.templates.env.globals["oui_cached"] = lambda: oui_cache.status(settings.data_dir).cached
     app.state.templates.env.globals["_"] = template_gettext
     app.state.templates.env.globals["csrf_input"] = csrf_input
     app.state.templates.env.globals["csrf_token"] = template_csrf_token

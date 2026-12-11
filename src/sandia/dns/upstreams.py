@@ -33,6 +33,33 @@ WELL_KNOWN = {
 CHECK_NAME = "example.com"
 TIMEOUT = 5.0
 
+# One-click encrypted DNS providers: key -> (name, "address tls-name" lines).
+PROVIDERS = {
+    "cloudflare": ("Cloudflare", ["1.1.1.1 cloudflare-dns.com", "1.0.0.1 cloudflare-dns.com"]),
+    "quad9": ("Quad9", ["9.9.9.9 dns.quad9.net", "149.112.112.112 dns.quad9.net"]),
+    "google": ("Google", ["8.8.8.8 dns.google", "8.8.4.4 dns.google"]),
+}
+
+
+def merge_providers(text: str, chosen: list[str]) -> str:
+    """The typed encrypted upstreams plus the lines of each chosen provider,
+    without repeating a line the user typed as well."""
+    preset = {line for key in chosen if key in PROVIDERS for line in PROVIDERS[key][1]}
+    kept = [line for line in split_lines(text) if " ".join(line.split()) not in preset]
+    for key in PROVIDERS:
+        if key in chosen:
+            kept.extend(PROVIDERS[key][1])
+    return "\n".join(kept)
+
+
+def active_providers(servers) -> tuple[list[str], str]:
+    """Which providers the saved upstreams contain in full, and the remaining
+    encrypted lines to show in the text box."""
+    have = {f"{u.address} {u.tls_name}" for u in servers if u.tls_name}
+    on = [key for key, (_name, lines) in PROVIDERS.items() if all(line in have for line in lines)]
+    shown = have - {line for key in on for line in PROVIDERS[key][1]}
+    return on, "\n".join(f"{u.address} {u.tls_name}" for u in servers if u.tls_name and f"{u.address} {u.tls_name}" in shown)
+
 
 def split_lines(text: str) -> list[str]:
     return [line.strip() for line in text.replace(",", "\n").splitlines() if line.strip()]

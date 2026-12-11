@@ -97,6 +97,8 @@ def _fake_systemctl(restart_results: list[bool], status: str = "active"):
             return apply_module.CommandResult(ok=ok, stdout="", stderr="" if ok else "Job failed")
         if args[:2] == ("systemctl", "is-active"):
             return apply_module.CommandResult(ok=status == "active", stdout=status, stderr="")
+        if args[0] == "journalctl":
+            return apply_module.CommandResult(ok=True, stdout="can't bind socket: Address already in use\n", stderr="")
         return apply_module.CommandResult(ok=True, stdout="", stderr="")
 
     return fake_run
@@ -111,6 +113,7 @@ async def test_failed_restart_rolls_back_to_previous_config(settings, monkeypatc
     assert not result.ok
     assert result.stage == "restart"
     assert "Job failed" in result.output
+    assert "Address already in use" in result.output  # the service's own log says why
     assert "Rolled back" in result.output
     assert "running again" in result.output
     assert settings.dhcpd_conf_path.read_text() == "old config\n"

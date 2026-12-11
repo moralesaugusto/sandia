@@ -62,6 +62,7 @@ OPTIONS = (
     Option("private-address", "networks", "", "Private address ranges (one per line)", "Answers pointing into these ranges are removed (DNS rebinding protection), except for the private domains below.", SECURITY),
     Option("private-domain", "domains", "", "Private domains (one per line)", "Names allowed to resolve to private addresses.", SECURITY),
     Option("domain-insecure", "domains", "", "Domains without DNSSEC validation (one per line)", "For internal zones that are not signed.", SECURITY),
+    Option("fast-server-permil", "int", "0", "Share of queries sent to the fastest upstreams (per mille)", "Set on the Upstream resolvers card.", PERFORMANCE, 0, 1000),
     Option("num-threads", "int", "1", "Threads", "Roughly one per CPU core on a busy resolver.", PERFORMANCE, 1, 64),
     Option("outgoing-range", "int", "4096", "Outgoing ports per thread", "", PERFORMANCE, 16, 100_000),
     Option("so-reuseport", "bool", "yes", "SO_REUSEPORT", "Spreads incoming queries across threads.", PERFORMANCE),
