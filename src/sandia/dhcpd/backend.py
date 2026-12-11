@@ -172,11 +172,14 @@ def live_config_text(settings: Settings) -> str | None:
     return path.read_text() if path.exists() else None
 
 
-def live_config_sha(settings: Settings) -> str:
-    """Hash of the config file on disk ("" when there is none), to notice
-    that it changed between preparing a change and applying it."""
-    path = settings.dhcpd_conf_path
+def file_sha(path: Path) -> str:
+    """Hash of a config file on disk ("" when there is none), to notice that
+    it changed between preparing a change and applying it."""
     return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else ""
+
+
+def live_config_sha(settings: Settings) -> str:
+    return file_sha(settings.dhcpd_conf_path)
 
 
 def load_current_leases(settings: Settings) -> list[leases.Lease]:

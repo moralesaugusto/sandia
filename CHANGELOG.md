@@ -5,6 +5,17 @@ All notable changes to this project are documented here.
 ## Unreleased
 
 ### Added
+- Unbound DNS management, next to Kea (`/dns`, shown when `unbound` is installed or `SANDIA_DNS=1`): an overview with live counters, a history graph, top domains, blocked domains and clients, and a health check; a filterable query log with right-click block, allow, flush and device links; custom rules in AdGuard syntax (block, allow, rewrite, hosts-style); local DNS records with reverse records; RPZ blocklists that Unbound downloads itself, with their loaded state; settings for listeners, allowed clients, upstream resolvers (plain or DNS-over-TLS), DNS-over-TLS and DNS-over-HTTPS with a generated or uploaded certificate, caching and logging; a Raw DNS config page. Changes go through the same review, apply, automatic rollback and Keep/Roll back banner as DHCP changes, and DNS backups appear on the Backups page. `install.sh` now installs Unbound.
+- `install.sh --with kea|unbound|both` chooses what to install (it asks if you do not say, and does not add anything without a terminal when a server is already installed). Running it again later adds the other server. All menus stay visible; a page whose server is missing says to run the installer, and the DHCP pages show a notice when Kea is missing. Which server is present is looked up for every request, so installing one later needs no Sandia restart.
+- Blocklists can be disabled and enabled again. A disabled list is kept but not given to Unbound or updated.
+- DNS blocklists in AdGuard filter and hosts format (for example the lists of the AdGuard hostlists registry): Sandia downloads and converts them to an RPZ zone Unbound loads from disk. The Blocklists page shows each list's name, address, rule count, last update and status, with add, edit, remove, check for updates (one or all) and an automatic update schedule (6 hours to weekly). Supports `||domain^`, `@@||domain^` exceptions and hosts lines; other lines are skipped and counted.
+- DNS rewrites: a name or a wildcard (`*.example.lan`) answered with an address (A or AAAA, detected automatically) or a CNAME.
+- Upstream resolvers have two fields, regular DNS and encrypted DNS. An `https://host/dns-query` or `tls://host` address is used as DNS-over-TLS to that host (Unbound cannot forward over DNS-over-HTTPS), and the addresses are checked with a TLS handshake before saving. A "Check servers" button tests each upstream from this machine without saving.
+- The DNS query log shows each client's MAC address and vendor (from the leases) and can be searched by MAC. "Clear query log" and "Reset statistics" buttons.
+- About 35 more Unbound options on the DNS Settings page (threads, serve-expired, DNSSEC hardening, rate limits, private address ranges, IPv4/IPv6/UDP/TCP and more); only values that differ from Unbound's defaults are written.
+- A button generates a self-signed ECDSA P-384 certificate for DNS-over-TLS/HTTPS, optionally with extra names, and shows the certificate and (to administrators) the private key.
+- Applying a change waits for a service that is still loading (a resolver with hundreds of thousands of blocklist rules stays "reloading" for several seconds) instead of reporting a failure.
+- The apply pipeline works on a `ConfigTarget` (DHCP or DNS); DHCP behavior is unchanged.
 - Plain HTTP on port 7000 (`SANDIA_HTTP_REDIRECT_PORT`, `0` disables) is redirected with a 308 to the same path on HTTPS port 7001. Port 7001 itself still speaks HTTPS only. Only used when HTTPS is on.
 
 ## 1.5.1

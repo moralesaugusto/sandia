@@ -24,12 +24,13 @@ from .config import Settings
 from .dhcpd import DhcpdConfig, kea
 from .dhcpd.apply import render_config_text
 from .dhcpd.backend import (
+    file_sha,
     get_backend,
-    live_config_sha,
     live_config_text,
     load_current_leases,
 )
 from .dhcpd.parser import ParseError
+from .dns.target import target_for
 from .i18n import _
 from .models import User
 from .rendering import set_flash
@@ -50,13 +51,16 @@ class PendingChange:
     detail: str
     success_message: str
     return_url: str
+    target: str = "dhcp"  # which managed config the text is for: "dhcp" or "dns"
 
 
 def _pending_dir(settings: Settings):
     return settings.data_dir / "pending"
 
 
-def create(settings: Settings, user: User, text: str, action: str, detail: str, success_message: str, return_url: str) -> str:
+def create(
+    settings: Settings, user: User, text: str, action: str, detail: str, success_message: str, return_url: str, target: str = "dhcp"
+) -> str:
     directory = _pending_dir(settings)
     directory.mkdir(parents=True, exist_ok=True)
     now = time.time()
@@ -67,12 +71,13 @@ def create(settings: Settings, user: User, text: str, action: str, detail: str, 
         token=secrets.token_urlsafe(18),
         created=now,
         username=user.username,
-        base_sha=live_config_sha(settings),
+        base_sha=file_sha(target_for(settings, target).conf_path),
         text=text,
         action=action,
         detail=detail,
         success_message=success_message,
         return_url=return_url,
+        target=target,
     )
     (directory / f"{change.token}.json").write_text(json.dumps(asdict(change)))
     return change.token
@@ -98,9 +103,17 @@ def discard(settings: Settings, token: str) -> None:
 
 
 def propose_change(
-    request: Request, settings: Settings, user: User, text: str, action: str, detail: str, success_message: str, return_url: str
+    request: Request,
+    settings: Settings,
+    user: User,
+    text: str,
+    action: str,
+    detail: str,
+    success_message: str,
+    return_url: str,
+    target: str = "dhcp",
 ) -> RedirectResponse:
-    token = create(settings, user, text, action, detail, success_message, return_url)
+    token = create(settings, user, text, action, detail, success_message, return_url, target)
     return RedirectResponse(f"/config/review/{token}", status_code=303)
 
 

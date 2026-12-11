@@ -41,3 +41,17 @@ class AiSettings(SQLModel, table=True):
     @property
     def configured(self) -> bool:
         return bool(self.ollama_url and self.model)
+
+
+class DnsStatSample(SQLModel, table=True):
+    # One reading of Unbound's cumulative counters (dns/stats.py).
+    id: int | None = Field(default=None, primary_key=True)
+    ts: int = Field(index=True)
+    up: int  # Unbound's uptime in seconds; it drops when Unbound restarts
+    queries: int
+    cachehits: int
+    cachemiss: int
+    noerror: int
+    nxdomain: int
+    servfail: int
+    refused: int

@@ -111,7 +111,7 @@ Switch language and theme from any page; the choice is saved on your account. Ac
 
 ## Install
 
-On a Debian 13 server, as root (installs Kea, `uv`, and a `sandia` systemd service):
+On a Debian 13 server, as root (installs Kea and/or Unbound, `uv`, and a `sandia` systemd service):
 
 ```bash
 apt-get install -y git
@@ -119,7 +119,41 @@ git clone https://github.com/moralesaugusto/sandia.git /opt/sandia
 /opt/sandia/install.sh        # asks before installing the systemd service; --service / --no-service skip the question
 ```
 
-It prints the URL and the generated admin password when it finishes. Assumes Debian 13, root, and internet access during install; the browser also needs internet, because the UI loads Tailwind, htmx and a font from CDNs. Other systems and containers: see [Prerequisites](INSTRUCTIONS.md#prerequisites).
+Kea (DHCP) and Unbound (DNS) are both optional: pass `--with kea`, `--with unbound` or `--with both` (it asks otherwise), and run the script again later to add the other one. It prints the URL and the generated admin password when it finishes. Assumes Debian 13, root, and internet access during install; the browser also needs internet, because the UI loads Tailwind, htmx and a font from CDNs. Other systems and containers: see [Prerequisites](INSTRUCTIONS.md#prerequisites).
+
+Unbound is installed from Debian's own package and listens on localhost only until you change that in Sandia (DNS > Settings). If `systemd-resolved` is running, it holds `127.0.0.53:53` and stops Unbound from listening on every address. The installer prints a note but does not stop it, since that changes how this machine resolves names. To let Unbound listen on port 53 of all addresses, run `systemctl disable --now systemd-resolved` yourself first.
+
+To try the `beta` branch on a new machine or on one that already runs `main`, see [Trying the beta branch](INSTRUCTIONS.md#trying-the-beta-branch).
+
+## Performance
+
+Measured on a Debian 13 virtual machine with 2 CPUs and 1.5 GB of RAM, running Sandia, Kea and Unbound together with the AdGuard DNS filter loaded (about 202,000 blocked names, Unbound on 2 threads):
+
+| Process | Memory |
+|---|---|
+| Unbound | 264 MB |
+| Sandia (web app) | 105 MB |
+| Kea DHCPv4 | 23 MB |
+| **Total** | **about 390 MB** |
+
+Unbound is the part that grows, with the blocklists:
+
+| Unbound setup | Memory |
+|---|---|
+| No blocklists | roughly 30 to 60 MB (estimate) |
+| One list of 100,000 names | about 63 MB (measured) |
+| AdGuard DNS filter and AdAway lists (about 208,000 names) | about 280 MB (measured) |
+
+As a rule of thumb, each 1,000 blocked names cost about 1 MB, on top of the resolver's own 20 to 30 MB. More threads and larger cache sizes (DNS > Settings > Advanced options) use more. While a list updates, Unbound briefly holds the old and the new version; that peak has not been measured, so leave some headroom. Applying a change to a large list takes a few seconds, during which the service shows as reloading.
+
+Requirements:
+
+- **Operating system:** Debian 13, as root. Other systems are not tested.
+- **Memory:** 1 GB is enough for a home network with one or two large lists. 2 GB leaves room for more lists or a busy query log. With Kea only, 256 MB is plenty (Sandia and Kea together used about 130 MB).
+- **CPU:** 1 core works; 2 cores are comfortable. Set the thread count in the advanced options to roughly the number of cores on a busy resolver. CPU use has not been measured.
+- **Disk:** about 85 MB for Sandia and its Python environment, about 12 MB for the zone file of a 200,000-name blocklist (measured), and the system journal, which grows with query logging (8 MB on the test machine, with little traffic). Turn off "Log every query and answer" to stop that.
+- **Network:** internet access during install and for blocklist downloads. The browser also needs internet for the UI's fonts and scripts.
+- **Query log size:** Sandia reads at most the last 60,000 lines of the journal, so memory use stays bounded on a busy network. Heavy logs have not been tested.
 
 ## Try it without installing
 

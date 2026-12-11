@@ -1,0 +1,41 @@
+{% from "base.html" import icon with context %}
+{% if log_unavailable %}
+<div class="flex items-center gap-3 px-4 py-4 text-sm text-slate-500 bg-slate-900 border border-slate-800 rounded-xl">{{ icon('warning', 'w-5 h-5 text-slate-600 shrink-0') }} {{ log_unavailable }}</div>
+{% else %}
+<p class="text-xs text-slate-500 mb-2">{% if total > max_rows %}{{ _("Showing the newest {shown} of {total} matching queries.", shown=max_rows, total=total) }}{% elif total == 1 %}{{ _("1 matching query.") }}{% else %}{{ _("{n} matching queries.", n=total) }}{% endif %}</p>
+<div class="overflow-x-auto rounded-xl border border-slate-800">
+<table class="w-full text-sm bg-slate-900">
+  <thead class="bg-slate-800/70 text-slate-400 text-xs uppercase"><tr>
+    <th class="text-left px-4 py-2 whitespace-nowrap">{{ _("Time") }}</th>
+    <th class="text-left px-4 py-2">{{ _("Domain") }}</th>
+    <th class="text-left px-4 py-2">{{ _("Type") }}</th>
+    <th class="text-left px-4 py-2">{{ _("Client") }}</th>
+    <th class="text-left px-4 py-2">{{ _("MAC address") }}</th>
+    <th class="text-left px-4 py-2">{{ _("Vendor") }}</th>
+    <th class="text-left px-4 py-2">{{ _("Answer") }}</th>
+    <th class="text-right px-4 py-2">{{ _("Time (ms)") }}</th>
+  </tr></thead>
+  <tbody class="divide-y divide-slate-800">
+    {% for q in queries %}
+    <tr class="hover:bg-slate-800/60 cursor-context-menu" oncontextmenu="openContextMenu(event, '/dns/menu?name={{ q.name | urlencode }}&client={{ q.client | urlencode }}&by={{ (q.blocked_by or '') | urlencode }}')">
+      <td class="px-4 py-2 text-slate-500 whitespace-nowrap font-mono text-xs">{{ q.timestamp }}</td>
+      <td class="px-4 py-2 font-mono break-words min-w-[11rem]">{{ q.name }}</td>
+      <td class="px-4 py-2 text-slate-400">{{ q.qtype }}</td>
+      <td class="px-4 py-2 font-mono text-slate-400">{{ q.client }}{% if client_names.get(q.client) %} <span class="font-sans text-slate-500">{{ client_names[q.client] }}</span>{% endif %}</td>
+      {% set mac = client_macs.get(q.client) %}
+      <td class="px-4 py-2 font-mono text-xs text-slate-400 whitespace-nowrap">{% if mac %}<a href="/devices/{{ mac | urlencode }}" class="hover:text-emerald-400">{{ mac }}</a>{% else %}-{% endif %}</td>
+      <td class="px-4 py-2 text-xs text-slate-500">{{ (mac | vendor) or "-" if mac else "-" }}</td>
+      <td class="px-4 py-2 whitespace-nowrap">
+        {% if q.blocked_by %}<span class="px-2 py-0.5 rounded-full text-xs bg-red-950 text-red-400" title="{{ q.action }}: {{ q.blocked_by }}">{{ _("Blocked") }}</span>
+        {% else %}<span class="px-2 py-0.5 rounded-full text-xs {% if q.rcode == 'NOERROR' %}bg-emerald-950 text-emerald-400{% elif q.rcode in ('SERVFAIL', 'REFUSED') %}bg-red-950 text-red-400{% else %}bg-slate-800 text-slate-300{% endif %}">{{ q.rcode }}</span>{% endif %}
+        {% if q.cached %}<span class="text-xs text-slate-500 ml-1">{{ _("cache") }}</span>{% endif %}
+      </td>
+      <td class="px-4 py-2 text-right text-slate-500 font-mono text-xs">{{ "%.1f" % (q.seconds * 1000) }}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="8" class="px-4 py-6 text-center text-slate-500"><span class="inline-flex items-center gap-2">{{ icon('inbox', 'w-5 h-5 text-slate-600') }} {{ _("No matching queries.") }}</span></td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endif %}

@@ -70,6 +70,14 @@ def app(settings, monkeypatch):
             except ValueError:
                 return apply_module.CommandResult(ok=False, stdout="", stderr="invalid Kea config (test double)")
             return apply_module.CommandResult(ok=True, stdout="", stderr="")
+        if args[:1] == ("unbound-checkconf",):
+            # No path: the whole installed tree; one path: a staged file.
+            text = Path(args[-1]).read_text() if len(args) > 1 else ""
+            if "FORCE_INVALID" in text or "bogus-directive" in text:
+                return apply_module.CommandResult(ok=False, stdout="", stderr="unknown keyword (test double)")
+            return apply_module.CommandResult(ok=True, stdout="no errors", stderr="")
+        if args[:1] == ("unbound-control",):
+            return apply_module.CommandResult(ok=True, stdout="ok", stderr="")
         if args[:1] == ("systemctl",):
             return apply_module.CommandResult(ok=True, stdout="active", stderr="")
         raise AssertionError(f"unexpected command in tests: {args}")

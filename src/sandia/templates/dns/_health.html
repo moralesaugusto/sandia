@@ -1,0 +1,10 @@
+{% set colors = {"ok": "emerald", "warning": "amber", "critical": "red"} %}
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+  <h2 class="font-semibold text-sm mb-2">{{ _("Health") }}</h2>
+  <div class="grid md:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
+    {% for f in findings %}
+    <div class="flex items-start gap-2"><span class="w-2.5 h-2.5 rounded-full bg-{{ colors[f.status] }}-500 shrink-0 mt-1.5"></span>
+      <span><span class="font-medium">{{ f.title }}</span> <span class="text-slate-400">{{ f.detail }}</span></span></div>
+    {% endfor %}
+  </div>
+</div>

@@ -1,0 +1,8 @@
+{% if error %}
+<div class="rounded-md px-3 py-2 text-sm bg-red-950 text-red-300 border border-red-900">{{ _("No answer from {server}: {error}", server=server, error=error) }}</div>
+{% else %}
+<div class="rounded-md px-3 py-2 text-sm bg-slate-800 border border-slate-700 space-y-1">
+  <div>{{ name }} {{ qtype }} @{{ server }}: <b class="{% if result.rcode == 'NOERROR' %}text-emerald-400{% else %}text-amber-400{% endif %}">{{ result.rcode }}</b>, {{ _("{n} answer record(s)", n=result.answers) }}, {{ "%.0f" % result.milliseconds }} ms{% if result.authenticated %}, {{ _("DNSSEC validated") }}{% endif %}</div>
+  {% for address in result.addresses %}<div class="font-mono">{{ address }}</div>{% endfor %}
+</div>
+{% endif %}

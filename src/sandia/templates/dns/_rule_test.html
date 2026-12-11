@@ -1,0 +1,9 @@
+{% if error %}
+<div class="text-red-400">{{ error }}</div>
+{% elif verdict.action == 'none' %}
+<div>{{ _("{name}: no rule matches. It is resolved normally.", name=name) }}</div>
+{% else %}
+<div><b class="{% if verdict.action == 'blocked' %}text-red-400{% else %}text-emerald-400{% endif %}">{{ {'blocked': _('Blocked'), 'allowed': _('Allowed'), 'rewritten': _('Rewritten'), 'answered': _('Answered locally')}[verdict.action] }}</b> {{ name }}</div>
+<div class="font-mono text-xs text-slate-400 mt-1">{{ verdict.rule }}</div>
+{% if loaded is not none %}<div class="text-xs mt-1 {% if loaded %}text-emerald-400{% else %}text-amber-400{% endif %}">{% if loaded %}{{ _("Loaded in the running Unbound.") }}{% else %}{{ _("Saved but not loaded in the running Unbound yet.") }}{% endif %}</div>{% endif %}
+{% endif %}

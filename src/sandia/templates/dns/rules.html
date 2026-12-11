@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ _("DNS Rules") }} - Sandia{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('block', 'w-5 h-5 text-slate-500') }} {{ _("Custom DNS Rules") }}</h1>
+  <p class="text-sm text-slate-500 mt-1">{{ _("One rule per line, in AdGuard syntax. Only what Unbound can enforce is accepted.") }}</p>
+</div>
+{% if errors %}
+<div class="rounded-md px-3 py-2 mb-4 text-sm bg-red-950 text-red-300 border border-red-900">
+  {% for number, line, reason in errors %}<div>{{ _("Line {n}: {reason}", n=number, reason=reason) }} <span class="font-mono">{{ line }}</span></div>{% endfor %}
+</div>
+{% endif %}
+<div class="grid grid-cols-1 xl:grid-cols-3 gap-4">
+  <form method="post" action="/dns/rules" class="xl:col-span-2 space-y-3">{{ csrf_input() }}
+    <textarea name="text" rows="18" spellcheck="false" class="w-full font-mono text-sm bg-slate-900 border border-slate-800 rounded-xl p-4 focus:outline-none focus:ring-2 focus:ring-emerald-500" {% if user.role == 'viewer' %}readonly{% endif %}>{{ text }}</textarea>
+    <div class="flex items-center gap-3">
+      <label class="text-sm text-slate-400">{{ _("Blocked names are answered with") }}
+        <select name="block_mode" class="ml-1 rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-sm">
+          {% for m in block_modes %}<option value="{{ m }}" {% if m == block_mode %}selected{% endif %}>{{ {'nxdomain': 'NXDOMAIN', 'refuse': 'REFUSED', 'null': _('0.0.0.0 / ::')}[m] }}</option>{% endfor %}
+        </select></label>
+      {% if user.role in ('admin', 'operator') %}
+      <button type="submit" class="ml-auto flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 hover:from-pink-400 hover:to-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('send', 'w-4 h-4') }} {{ _("Review and apply") }}</button>
+      {% endif %}
+    </div>
+  </form>
+  <div class="space-y-4">
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+      <h2 class="font-semibold text-sm mb-2">{{ _("Test a domain") }}</h2>
+      <form hx-post="/dns/rules/test" hx-target="#rule-test" hx-swap="innerHTML" class="flex gap-2">{{ csrf_input() }}
+        <input name="domain" required placeholder="ads.example.com" class="flex-1 rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+        <button class="bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm rounded-lg px-3 py-2">{{ _("Test") }}</button>
+      </form>
+      <div id="rule-test" class="mt-3 text-sm"></div>
+    </div>
+    <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-sm text-slate-400 space-y-1">
+      <h2 class="font-semibold text-slate-200 mb-1">{{ _("Syntax") }}</h2>
+      <div><code class="text-slate-200">||example.org^</code> {{ _("block the domain and its subdomains") }}</div>
+      <div><code class="text-slate-200">@@||example.org^</code> {{ _("allow it, overriding a block") }}</div>
+      <div><code class="text-slate-200">||example.org^$dnsrewrite=192.0.2.1</code> {{ _("answer with an address or a host name") }}</div>
+      <div><code class="text-slate-200">192.0.2.1 host.example.org</code> {{ _("hosts-style answer for one name") }}</div>
+      <div><code class="text-slate-200">0.0.0.0 ads.example.org</code> {{ _("hosts-style block") }}</div>
+      <div><code class="text-slate-200">! comment</code></div>
+      <p class="pt-2 text-xs">{{ _("Allow rules override block rules written here. They do not override entries of a blocklist.") }}</p>
+    </div>
+  </div>
+</div>
+{% endblock %}

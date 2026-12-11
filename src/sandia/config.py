@@ -1,4 +1,5 @@
 import os
+import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -59,6 +60,33 @@ class Settings:
     )
     # "kea" (default, supported) or "isc" (legacy); see dhcpd/backend.py.
     dhcp_backend: str = field(default_factory=lambda: os.environ.get("SANDIA_DHCP_BACKEND", "kea"))
+    # SANDIA_DHCP: "auto" (on when the DHCP server binary or its config file
+    # exists), "1" or "0". Lets a DNS-only install hide the DHCP pages.
+    dhcp_mode: str = field(default_factory=lambda: os.environ.get("SANDIA_DHCP", "auto"))
+    # Unbound DNS (see dns/). The managed file is a drop-in that sorts after
+    # Debian's own files in unbound.conf.d, so its settings win.
+    # SANDIA_DNS: "auto" (on when `unbound` is installed), "1" or "0".
+    dns_enabled: bool | None = None
+    unbound_conf_path: Path = field(
+        default_factory=lambda: Path(os.environ.get("SANDIA_UNBOUND_CONF", "/etc/unbound/unbound.conf.d/zz-sandia.conf"))
+    )
+    unbound_service_name: str = field(default_factory=lambda: os.environ.get("SANDIA_UNBOUND_SERVICE", "unbound"))
+    unbound_control_socket: Path = field(default_factory=lambda: Path(os.environ.get("SANDIA_UNBOUND_CONTROL_SOCKET", "/run/unbound.ctl")))
+    # "journal" (default) or a log file path, like dhcp_log_path.
+    dns_log_path: Path = field(default_factory=lambda: Path(os.environ.get("SANDIA_DNS_LOG_PATH", "journal")))
+    # Where the DNS-over-TLS/HTTPS certificate and key are written; Unbound's
+    # AppArmor profile allows reading /etc/unbound/**.
+    unbound_tls_dir: Path = field(default_factory=lambda: Path(os.environ.get("SANDIA_UNBOUND_TLS_DIR", "/etc/unbound")))
+    # Where the blocklist zone files Sandia generates are written; Unbound's
+    # AppArmor profile allows reading and writing /var/lib/unbound.
+    unbound_rpz_dir: Path = field(default_factory=lambda: Path(os.environ.get("SANDIA_UNBOUND_RPZ_DIR", "/var/lib/unbound")))
+
+    @property
+    def dhcp_enabled(self) -> bool:
+        if self.dhcp_mode != "auto":
+            return self.dhcp_mode != "0"
+        binary = "kea-dhcp4" if self.dhcp_backend == "kea" else "dhcpd"
+        return self.dummy_data or shutil.which(binary) is not None or Path(self.dhcpd_conf_path).exists()
 
     def __post_init__(self) -> None:
         if self.dhcp_backend not in _BACKEND_DEFAULTS:
@@ -67,6 +95,10 @@ class Settings:
             if getattr(self, name) is None:
                 value = os.environ.get(env_var, default)
                 setattr(self, name, value if name == "service_name" else Path(value))
+
+        if self.dns_enabled is None:
+            mode = os.environ.get("SANDIA_DNS", "auto")
+            self.dns_enabled = (self.dummy_data or shutil.which("unbound") is not None) if mode == "auto" else mode != "0"
 
         if self.host is None:
             self.host = "0.0.0.0" if self.enable_https else "127.0.0.1"
@@ -98,6 +130,10 @@ class Settings:
                 self.leases_path = dummy / "dhcpd.leases"
                 self.dhcp_log_path = dummy / "dhcpd.log"
             self.backup_dir = dummy / "backups"
+            self.unbound_conf_path = dummy / "unbound" / "zz-sandia.conf"
+            self.dns_log_path = dummy / "unbound" / "unbound.log"
+            self.unbound_tls_dir = dummy / "unbound"
+            self.unbound_rpz_dir = dummy / "unbound"
             self.interfaces_conf_path = dummy / "isc-dhcp-server-defaults"
 
     @property
@@ -115,6 +151,10 @@ class Settings:
         # AppArmor's mandatory access control, which root does not bypass -
         # even when Sandia itself runs as root.
         return self.dhcpd_conf_path.parent
+
+    @property
+    def dns_dummy_stats_path(self) -> Path:
+        return self.unbound_conf_path.parent / "stats.txt"
 
     @property
     def initial_password_path(self) -> Path:

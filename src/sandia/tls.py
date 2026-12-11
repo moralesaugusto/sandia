@@ -9,12 +9,17 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 
-def ensure_self_signed_cert(tls_dir: Path) -> tuple[Path, Path]:
+def ensure_self_signed_cert(
+    tls_dir: Path, extra_names: tuple[str, ...] = (), force: bool = False
+) -> tuple[Path, Path]:
+    """The certificate and key in tls_dir, created (ECDSA P-384, SHA-384) if
+    missing or if `force` asks for a new pair. `extra_names` are host names or
+    IP addresses added to the subject alternative names."""
     tls_dir.mkdir(parents=True, exist_ok=True)
     cert_path = tls_dir / "cert.pem"
     key_path = tls_dir / "key.pem"
 
-    if cert_path.exists() and key_path.exists():
+    if cert_path.exists() and key_path.exists() and not force:
         return cert_path, key_path
 
     hostname = socket.gethostname()
@@ -28,6 +33,12 @@ def ensure_self_signed_cert(tls_dir: Path) -> tuple[Path, Path]:
     except (socket.gaierror, ValueError):
         pass
     san_names.append(x509.IPAddress(ipaddress.ip_address("127.0.0.1")))
+    for name in dict.fromkeys(extra_names):
+        try:
+            san_names.append(x509.IPAddress(ipaddress.ip_address(name)))
+        except ValueError:
+            san_names.append(x509.DNSName(name))
+    san_names = list(dict.fromkeys(san_names))  # an address given twice is listed once
 
     cert = (
         x509.CertificateBuilder()

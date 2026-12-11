@@ -1,0 +1,93 @@
+"""What Sandia manages in Unbound, as plain data. The managed drop-in file
+(config_file.py) is the only place it is stored."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+ZONE_SUFFIX = ".rpz.sandia"
+LIST_FILE_PREFIX = "sandia-list-"
+DOT_PORT = 853
+DOH_PORT = 443
+
+# How a blocked name is answered; each maps to an Unbound local-zone type.
+BLOCK_MODES = {
+    "nxdomain": "always_nxdomain",
+    "refuse": "always_refuse",
+    "null": "always_null",
+}
+RECORD_TYPES = ("A", "AAAA", "CNAME")
+ACCESS_ACTIONS = ("allow", "deny", "refuse", "allow_snoop", "allow_setrd")
+
+
+@dataclass
+class Upstream:
+    address: str  # IP address, optionally with @port
+    tls_name: str = ""  # certificate name for DNS-over-TLS upstreams
+
+
+@dataclass
+class Record:
+    """A local answer. A name starting with `*.` is a wildcard rewrite: it
+    answers for the domain and every name below it (Unbound's `redirect`
+    zone), so it has no reverse record."""
+
+    name: str
+    type: str  # one of RECORD_TYPES
+    value: str
+    ttl: int = 300
+    ptr: bool = False  # also answer the reverse lookup (A/AAAA only)
+
+
+@dataclass
+class Blocklist:
+    """An RPZ zone Unbound downloads and refreshes itself. `name` is the
+    zone's own domain (its SOA owner, e.g. rpz.example.org): Unbound loads
+    nothing if it differs from the zone the URL serves."""
+
+    name: str
+    url: str
+    # A list Sandia converts itself (AdGuard or hosts format) and writes as a
+    # zone file Unbound loads from disk: `name` is then slug + ZONE_SUFFIX and
+    # the source URL lives in Sandia's list state (dns/lists.py), not here.
+    managed: bool = False
+    # A disabled list stays in Sandia's records but is not given to Unbound.
+    enabled: bool = True
+
+    @property
+    def slug(self) -> str:
+        return self.name.removesuffix(ZONE_SUFFIX)
+
+
+@dataclass
+class DnsConfig:
+    listen: list[str] = field(default_factory=lambda: ["127.0.0.1", "::1"])
+    access: list[tuple[str, str]] = field(
+        default_factory=lambda: [("127.0.0.0/8", "allow"), ("::1/128", "allow")]
+    )
+    upstreams: list[Upstream] = field(
+        default_factory=list
+    )  # empty: resolve from the root servers
+    prefetch: bool = True
+    qname_minimisation: bool = True
+    hide_identity: bool = True
+    hide_version: bool = True
+    cache_min_ttl: int = 0
+    cache_max_ttl: int = 86400
+    msg_cache_size: str = "4m"
+    rrset_cache_size: str = "8m"
+    dot: bool = False
+    doh: bool = False
+    tls_cert: str = ""
+    tls_key: str = ""
+    log_queries: bool = True
+    block_mode: str = "nxdomain"
+    rules: list[str] = field(default_factory=list)  # AdGuard-syntax lines, see rules.py
+    records: list[Record] = field(default_factory=list)
+    blocklists: list[Blocklist] = field(default_factory=list)
+    # Extra `server:` options from options.py, as key -> values; only those
+    # that differ from Unbound's default are present.
+    options: dict[str, list[str]] = field(default_factory=dict)
+    # Lines and clauses Sandia does not manage, kept as they were.
+    extra_server: list[str] = field(default_factory=list)
+    extra_clauses: str = ""

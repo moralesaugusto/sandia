@@ -1,0 +1,135 @@
+{% extends "base.html" %}
+{% block title %}{{ _("DNS Settings") }} - Sandia{% endblock %}
+{% block content %}
+{% set input = "w-full rounded-md bg-slate-800 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" %}
+{% macro check(name, label, value, hint="") %}
+<label class="flex items-start gap-2 text-sm"><input type="checkbox" name="{{ name }}" {% if value %}checked{% endif %} class="mt-0.5 rounded bg-slate-800 border-slate-700"><span>{{ label }}{% if hint %}<span class="block text-xs text-slate-500">{{ hint }}</span>{% endif %}</span></label>
+{% endmacro %}
+<h1 class="text-xl font-semibold mb-6 flex items-center gap-2">{{ icon('settings', 'w-5 h-5 text-slate-500') }} {{ _("DNS Settings") }}</h1>
+
+<form method="post" action="/dns/settings" enctype="multipart/form-data" class="space-y-5 max-w-3xl">{{ csrf_input() }}
+  <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+    <h2 class="font-semibold">{{ _("Listening and access") }}</h2>
+    <div class="grid md:grid-cols-2 gap-4">
+      <div><label class="block text-sm text-slate-400 mb-1">{{ _("Listen addresses (one per line, optional @port)") }}</label>
+        <textarea name="listen" rows="4" class="{{ input }} font-mono">{{ listen_text }}</textarea></div>
+      <div><label class="block text-sm text-slate-400 mb-1">{{ _("Allowed clients (network and action, one per line)") }}</label>
+        <textarea name="access" rows="4" class="{{ input }} font-mono">{{ access_text }}</textarea>
+        <p class="text-xs text-slate-500 mt-1">{{ _("Clients not listed are refused. Allowing 0.0.0.0/0 makes an open resolver.") }}</p></div>
+    </div>
+  </section>
+
+  <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+    <h2 class="font-semibold">{{ _("Upstream resolvers") }}</h2>
+    <div class="grid md:grid-cols-2 gap-4">
+      <div><label class="block text-sm text-slate-400 mb-1">{{ _("Regular DNS (one address per line)") }}</label>
+        <textarea name="upstreams_plain" rows="3" class="{{ input }} font-mono" placeholder="1.1.1.1&#10;9.9.9.9">{{ plain_text }}</textarea></div>
+      <div><label class="block text-sm text-slate-400 mb-1">{{ _("Encrypted DNS (TLS or HTTPS address, one per line)") }}</label>
+        <textarea name="upstreams_encrypted" rows="3" class="{{ input }} font-mono" placeholder="https://cloudflare-dns.com/dns-query&#10;https://dns.quad9.net/dns-query&#10;1.1.1.1 cloudflare-dns.com">{{ encrypted_text }}</textarea></div>
+    </div>
+    <p class="text-xs text-slate-500">{{ _("Use one field or the other. Unbound can forward only over DNS-over-TLS, so an https:// or tls:// address is used as DNS-over-TLS to that host on port 853, and its addresses are looked up when you save. With none, Unbound resolves from the root servers.") }}</p>
+    {% if user.role in ('admin', 'operator') %}
+    <div><button type="button" hx-post="/dns/upstreams/check" hx-include="[name='csrf_token'], [name='upstreams_plain'], [name='upstreams_encrypted']" hx-target="#upstream-check" hx-swap="innerHTML" hx-indicator="#upstream-check"
+      class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Check servers") }}</button>
+      <div id="upstream-check" class="mt-3 text-sm"></div></div>
+    {% endif %}
+  </section>
+
+  <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+    <h2 class="font-semibold">{{ _("Encrypted DNS") }}</h2>
+    <div class="grid md:grid-cols-2 gap-4">
+      {{ check("dot", _("DNS-over-TLS (port 853)"), config.dot) }}
+      {{ check("doh", _("DNS-over-HTTPS (port 443, /dns-query)"), config.doh) }}
+    </div>
+    <div class="text-sm text-slate-400">
+      {% if cert %}
+      {{ _("Certificate: {subject}, expires in {days} days.", subject=cert.subject, days=cert.days_left) }}{% if cert.self_signed %} <span class="text-amber-400">{{ _("Self-signed: clients must be told to trust it.") }}</span>{% endif %}
+      {% else %}{{ _("No certificate yet. Enabling DoT or DoH creates a self-signed one, or generate or upload your own.") }}{% endif %}
+    </div>
+    <div class="grid md:grid-cols-2 gap-4">
+      <div><label class="block text-xs text-slate-400 mb-1">{{ _("Certificate (PEM)") }}</label><input type="file" name="cert_file" class="text-sm"></div>
+      <div><label class="block text-xs text-slate-400 mb-1">{{ _("Private key (PEM, unencrypted)") }}</label><input type="file" name="key_file" class="text-sm"></div>
+    </div>
+  </section>
+
+  <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-3">
+    <h2 class="font-semibold">{{ _("Behavior") }}</h2>
+    <div class="grid md:grid-cols-2 gap-3">
+      {{ check("log_queries", _("Log every query and answer"), config.log_queries, _("Needed for the query log and top lists. Records which client asked for which name.")) }}
+      {{ check("prefetch", _("Prefetch expiring cache entries"), config.prefetch) }}
+      {{ check("qname_minimisation", _("QNAME minimisation"), config.qname_minimisation, _("Sends upstream servers only as much of the name as they need.")) }}
+      {{ check("hide_identity", _("Hide server identity"), config.hide_identity) }}
+      {{ check("hide_version", _("Hide server version"), config.hide_version) }}
+    </div>
+    <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div><label class="block text-xs text-slate-400 mb-1">{{ _("Minimum cache TTL (s)") }}</label><input name="cache_min_ttl" type="number" min="0" value="{{ config.cache_min_ttl }}" class="{{ input }}"></div>
+      <div><label class="block text-xs text-slate-400 mb-1">{{ _("Maximum cache TTL (s)") }}</label><input name="cache_max_ttl" type="number" min="0" value="{{ config.cache_max_ttl }}" class="{{ input }}"></div>
+      <div><label class="block text-xs text-slate-400 mb-1">{{ _("Message cache size") }}</label><input name="msg_cache_size" value="{{ config.msg_cache_size }}" class="{{ input }}"></div>
+      <div><label class="block text-xs text-slate-400 mb-1">{{ _("RRset cache size") }}</label><input name="rrset_cache_size" value="{{ config.rrset_cache_size }}" class="{{ input }}"></div>
+    </div>
+  </section>
+  <details class="bg-slate-900 border border-slate-800 rounded-xl p-5">
+    <summary class="font-semibold cursor-pointer">{{ _("Advanced options") }}</summary>
+    <p class="text-xs text-slate-500 mt-2">{{ _("Only values that differ from Unbound's defaults are written. Changing any of these restarts Unbound. Other options can be set in the raw config.") }}</p>
+    {% for group in groups %}
+    <h3 class="text-sm font-semibold text-slate-300 mt-4 mb-2">{{ _(group) }}</h3>
+    <div class="grid md:grid-cols-2 gap-3">
+      {% for o in options if o.group == group %}
+        {% if o.kind == 'bool' %}
+          {{ check("opt__" ~ o.key, _(o.label), values[o.key] == ['yes'], _(o.hint) if o.hint else "") }}
+        {% elif o.kind in ('networks', 'domains') %}
+          <div class="md:col-span-2"><label class="block text-xs text-slate-400 mb-1">{{ _(o.label) }} <span class="font-mono text-slate-600">{{ o.key }}</span></label>
+            <textarea name="opt__{{ o.key }}" rows="2" class="{{ input }} font-mono">{{ values[o.key] | join("\n") }}</textarea>
+            {% if o.hint %}<p class="text-xs text-slate-500 mt-1">{{ _(o.hint) }}</p>{% endif %}</div>
+        {% else %}
+          <div><label class="block text-xs text-slate-400 mb-1">{{ _(o.label) }} <span class="font-mono text-slate-600">{{ o.key }}</span></label>
+            <input name="opt__{{ o.key }}" value="{{ values[o.key][0] }}" {% if o.kind == 'int' %}type="number" min="{{ o.low }}" max="{{ o.high }}"{% endif %} class="{{ input }}">
+            {% if o.hint %}<p class="text-xs text-slate-500 mt-1">{{ _(o.hint) }}</p>{% endif %}</div>
+        {% endif %}
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </details>
+  {% if user.role in ('admin', 'operator') %}
+  <button type="submit" class="flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 hover:from-pink-400 hover:to-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('send', 'w-4 h-4') }} {{ _("Review and apply") }}</button>
+  {% endif %}
+</form>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-5 mt-6 max-w-3xl space-y-3">
+  <h2 class="font-semibold">{{ _("Encrypted DNS certificate") }}</h2>
+  {% if cert %}
+  <dl class="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1 text-sm">
+    <dt class="text-slate-500">{{ _("Subject") }}</dt><dd class="font-mono break-all">{{ cert.subject }}</dd>
+    <dt class="text-slate-500">{{ _("Key") }}</dt><dd>{{ cert.algorithm }}</dd>
+    <dt class="text-slate-500">{{ _("Names") }}</dt><dd class="font-mono break-all">{{ cert.names | join(", ") }}</dd>
+    <dt class="text-slate-500">{{ _("Expires") }}</dt><dd>{{ cert.not_after.strftime("%Y-%m-%d") }} ({{ _("{days} days", days=cert.days_left) }})</dd>
+    <dt class="text-slate-500">SHA-256</dt><dd class="font-mono text-xs break-all">{{ cert.fingerprint }}</dd>
+  </dl>
+  <div><label class="block text-xs text-slate-400 mb-1">{{ _("Certificate (PEM)") }}</label><textarea readonly rows="8" onclick="this.select()" class="{{ input }} font-mono text-xs">{{ cert_pem }}</textarea></div>
+  {% if user.role == 'admin' %}
+  <div><label class="block text-xs text-slate-400 mb-1">{{ _("Private key (PEM). Keep it secret.") }}</label><textarea readonly rows="6" onclick="this.select()" class="{{ input }} font-mono text-xs">{{ key_pem }}</textarea></div>
+  {% else %}<p class="text-xs text-slate-500">{{ _("Only an administrator can see the private key.") }}</p>{% endif %}
+  {% else %}<p class="text-sm text-slate-400">{{ _("No certificate has been created yet.") }}</p>{% endif %}
+  {% if user.role in ('admin', 'operator') %}
+  <form method="post" action="/dns/cert/generate" class="flex flex-wrap items-end gap-3" onsubmit="return confirm({{ _('Create a new certificate and key? Clients that trusted the old one must trust the new one, and Unbound restarts if it is using it.') | tojson | forceescape }});">{{ csrf_input() }}
+    <div class="flex-1 min-w-[16rem]"><label class="block text-xs text-slate-400 mb-1">{{ _("Extra names or addresses (comma separated, optional)") }}</label><input name="names" placeholder="dns.example.lan, 192.168.1.2" class="{{ input }}"></div>
+    <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('key', 'w-4 h-4') }} {{ _("Generate P-384 certificate") }}</button>
+  </form>
+  <p class="text-xs text-slate-500">{{ _("Self-signed, ECDSA P-384 with SHA-384, valid for 825 days. The host name and addresses of this machine are always included.") }}</p>
+  {% endif %}
+</section>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-5 mt-6 max-w-3xl">
+  <h2 class="font-semibold mb-2">{{ service_name }}</h2>
+  <p class="text-sm text-slate-400 mb-3">{{ _("Service status") }}: <b class="{% if status == 'active' %}text-emerald-400{% else %}text-red-400{% endif %}">{{ status }}</b>, {{ _("at boot") }}: {{ _("enabled") if enabled else _("disabled") }}</p>
+  {% if user.role in ('admin', 'operator') %}
+  <div class="flex gap-3">
+    <form method="post" action="/dns/service/restart">{{ csrf_input() }}<button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Restart") }}</button></form>
+    {% if user.role == 'admin' %}
+    <form method="post" action="/dns/service/{{ 'disable' if enabled else 'enable' }}">{{ csrf_input() }}<button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('power', 'w-4 h-4') }} {{ _("Disable at boot") if enabled else _("Enable at boot") }}</button></form>
+    {% endif %}
+  </div>
+  {% endif %}
+  <p class="text-xs text-slate-500 mt-3"><a href="/dns/raw" class="hover:underline text-emerald-400">{{ _("Raw DNS config") }}</a></p>
+</section>
+{% endblock %}

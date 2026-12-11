@@ -12,12 +12,16 @@ def render(request: Request, template_name: str, status_code: int = 200, **conte
     context.setdefault("user", None)
     context.setdefault("theme", request.session.get("theme", "dark"))
     context["lang"] = current_language()
+    # Looked up per request: installing Kea later needs no restart of Sandia.
+    context["dhcp_enabled"] = request.app.state.settings.dhcp_enabled
+    context["dns_enabled"] = request.app.state.settings.dns_enabled
     if context["user"] is not None:
         # Drives the floating assistant in base.html.
         with Session(request.app.state.engine) as session:
             context["ai_enabled"] = load_ai_settings(session).configured
         if context["user"].role in ("admin", "operator"):
-            context["rollback"] = rollback_offer(request.app.state.settings)
+            settings = request.app.state.settings
+            context["rollbacks"] = [offer for offer in (rollback_offer(settings), rollback_offer(settings, "dns") if settings.dns_enabled else None) if offer]
     context["flash"] = request.session.pop("flash", None)
     return templates.TemplateResponse(request, template_name, context, status_code=status_code)
 

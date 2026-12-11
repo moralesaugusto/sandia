@@ -1,20 +1,30 @@
 #!/usr/bin/env bash
-# Installs Sandia and Kea DHCPv4 on Debian 13, and optionally runs Sandia as
-# a systemd service that starts at boot. Run as root from a checkout, e.g.
-# /opt/sandia. Safe to re-run.
+# Installs Sandia plus Kea DHCPv4, the Unbound DNS resolver, or both, on Debian 13,
+# and optionally runs Sandia as a systemd service that starts at boot. Run as
+# root from a checkout, e.g. /opt/sandia. Safe to re-run: run it again later
+# with a different choice to add the other server. Sandia shows the pages for
+# whichever servers are installed.
 #
-#   ./install.sh               ask whether to install the service
-#   ./install.sh --service     install the service without asking
-#   ./install.sh --no-service  do not install the service
+#   ./install.sh                 ask what to install and whether to install the service
+#   ./install.sh --with both     install Kea and Unbound (also: kea, unbound)
+#   ./install.sh --service       install the service without asking
+#   ./install.sh --no-service    do not install the service
 set -euo pipefail
 
 service=ask
-case "${1:-}" in
-    --service) service=yes ;;
-    --no-service) service=no ;;
-    "") ;;
-    *) echo "Usage: $0 [--service|--no-service]" >&2; exit 2 ;;
-esac
+with=ask
+usage() { echo "Usage: $0 [--with kea|unbound|both] [--service|--no-service]" >&2; exit 2; }
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --service) service=yes ;;
+        --no-service) service=no ;;
+        --with) shift; [ $# -gt 0 ] || usage; with=$1 ;;
+        --with=*) with=${1#--with=} ;;
+        *) usage ;;
+    esac
+    shift
+done
+case "$with" in ask|kea|unbound|both) ;; *) usage ;; esac
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 . /etc/os-release
@@ -23,10 +33,45 @@ esac
 dir=$(cd "$(dirname "$0")" && pwd)
 step() { printf '\n==> %s\n' "$*"; }
 
-step "Installing packages (curl, kea-dhcp4-server)"
+have() { dpkg -s "$1" 2>/dev/null | grep -q '^Status: install ok installed'; }
+have kea-dhcp4-server && have_kea=yes || have_kea=no
+have unbound && have_unbound=yes || have_unbound=no
+
+if [ "$with" = ask ]; then
+    if [ "$have_kea" = yes ] && [ "$have_unbound" = yes ]; then
+        with=both
+    elif [ -r /dev/tty ]; then
+        echo "Sandia manages Kea (DHCP) and Unbound (DNS). Already installed: kea=$have_kea unbound=$have_unbound"
+        read -r -p "Install both? [Y/n] " answer </dev/tty || answer=
+        case "$answer" in
+            [Nn]*)
+                read -r -p "Install which one? [kea/unbound] " answer </dev/tty || answer=
+                case "$answer" in kea|unbound) with=$answer ;; *) echo "Expected kea or unbound." >&2; exit 2 ;; esac ;;
+            *) with=both ;;
+        esac
+    elif [ "$have_kea" = yes ] || [ "$have_unbound" = yes ]; then
+        echo "No terminal to ask on; keeping what is installed and adding nothing (use --with kea|unbound|both to add)."
+        with=none
+    else
+        echo "No terminal to ask on; installing both (use --with kea|unbound to choose)."
+        with=both
+    fi
+fi
+want_kea=no; want_unbound=no
+case "$with" in kea|both) want_kea=yes ;; esac
+case "$with" in unbound|both) want_unbound=yes ;; esac
+# Anything already installed stays managed; this run only adds.
+[ "$have_kea" = yes ] && want_kea=yes
+[ "$have_unbound" = yes ] && want_unbound=yes
+
+packages="curl ca-certificates"
+[ "$want_kea" = yes ] && packages="$packages kea-dhcp4-server"
+[ "$want_unbound" = yes ] && packages="$packages unbound"
+step "Installing packages ($packages)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq curl ca-certificates kea-dhcp4-server
+# shellcheck disable=SC2086
+apt-get install -y -qq $packages
 
 step "Installing uv"
 if ! command -v uv >/dev/null; then
@@ -39,9 +84,19 @@ step "Installing Sandia from $dir"
 # Sandia refuses to write a config directory that is owned by anyone but
 # root; Debian's kea package makes /etc/kea owned by _kea. Kea keeps read
 # access through the group.
-step "Fixing /etc/kea ownership (root:_kea, 750)"
-chown root:_kea /etc/kea
-chmod 750 /etc/kea
+if [ "$want_kea" = yes ]; then
+    step "Fixing /etc/kea ownership (root:_kea, 750)"
+    chown root:_kea /etc/kea
+    chmod 750 /etc/kea
+fi
+
+# Unbound listens on localhost only until you change it in Sandia (DNS >
+# Settings). Debian's systemd-resolved stub holds 127.0.0.53:53, which blocks
+# Unbound from listening on all addresses.
+if [ "$want_unbound" = yes ] && systemctl is-active --quiet systemd-resolved 2>/dev/null; then
+    echo "Note: systemd-resolved is running. To let Unbound listen on port 53 of every address, stop it first:" >&2
+    echo "  systemctl disable --now systemd-resolved" >&2
+fi
 
 if [ "$service" = ask ]; then
     if [ -r /dev/tty ]; then
@@ -61,9 +116,9 @@ Sandia is installed but not running as a service. Run it with:
 It stops when you close that shell. To start it at boot later, run as root:
   $dir/.venv/bin/sandia --install-service
 The admin password is printed on first start and saved in
-/var/lib/sandia/initial-admin-password. Kea listens on no interface and serves
-a sample 192.0.2.0/24 subnet until you configure it (Interfaces, Subnets).
+/var/lib/sandia/initial-admin-password.
 MSG
+    [ "$want_kea" = yes ] && echo "Kea listens on no interface and serves a sample 192.0.2.0/24 subnet until you configure it (Interfaces, Subnets)."
     exit 0
 fi
 
@@ -95,8 +150,13 @@ Sandia is running: https://${ip:-localhost}:7001   (self-signed certificate)
 Log in as admin with: $(cat /var/lib/sandia/initial-admin-password 2>/dev/null || echo "(admin password already changed)")
 Change it after logging in, then delete /var/lib/sandia/initial-admin-password.
 
-Kea listens on no interface and serves a sample 192.0.2.0/24 subnet until you
-configure it. In Sandia: Interfaces (pick the interface to serve), Subnets
-(replace the sample subnet). Nothing is handed out to your network before that.
 Logs: journalctl -u sandia
 MSG
+if [ "$want_kea" = yes ]; then
+    echo "Kea listens on no interface and serves a sample 192.0.2.0/24 subnet until you"
+    echo "configure it. In Sandia: Interfaces (pick the interface to serve), Subnets"
+    echo "(replace the sample subnet). Nothing is handed out to your network before that."
+fi
+[ "$want_unbound" = yes ] && echo "Unbound listens on localhost only until you change it in Sandia (DNS > Settings)."
+[ "$want_kea" = yes ] && [ "$want_unbound" = yes ] || echo "To add the other server later, run this script again with --with both."
+exit 0

@@ -103,7 +103,7 @@ def parse_dhcp_log(text: str) -> list[DhcpEvent]:
     return events
 
 
-def _tail(path: Path, max_bytes: int) -> str:
+def tail(path: Path, max_bytes: int) -> str:
     size = path.stat().st_size
     with path.open("rb") as handle:
         if size > max_bytes:
@@ -116,12 +116,14 @@ def _tail(path: Path, max_bytes: int) -> str:
 JOURNAL_LINES = 20_000
 
 
-def _read_journal(settings: Settings) -> tuple[str, str | None]:
-    """The service's recent journal entries in syslog-style "short" format,
-    which both log parsers accept."""
+def read_journal(
+    settings: Settings, unit: str | None = None, lines: int = JOURNAL_LINES, max_bytes: int = MAX_LOG_BYTES
+) -> tuple[str, str | None]:
+    """The service's (default: the DHCP server's) recent journal entries in
+    syslog-style "short" format, which the log parsers accept."""
     try:
         result = subprocess.run(
-            ["journalctl", "--unit", settings.service_name, "--output", "short", "--no-pager", "--lines", str(JOURNAL_LINES)],
+            ["journalctl", "--unit", unit or settings.service_name, "--output", "short", "--no-pager", "--lines", str(lines)],
             capture_output=True,
             text=True,
             timeout=30,
@@ -131,7 +133,7 @@ def _read_journal(settings: Settings) -> tuple[str, str | None]:
         return "", f"Could not read the systemd journal: {exc}"
     if result.returncode != 0:
         return "", f"journalctl failed: {result.stderr.strip() or result.returncode}"
-    return result.stdout[-MAX_LOG_BYTES:], None
+    return result.stdout[-max_bytes:], None
 
 
 def log_source_label(settings: Settings) -> str:
@@ -148,12 +150,12 @@ def load_dhcp_events(settings: Settings) -> tuple[list[DhcpEvent], str | None]:
     says nothing happened"."""
     path = settings.dhcp_log_path
     if path == JOURNAL and not settings.dummy_data:
-        text, unavailable = _read_journal(settings)
+        text, unavailable = read_journal(settings)
         return ([], unavailable) if unavailable else (get_backend(settings).parse_log(text), None)
     if not path.exists():
         return [], f"DHCP log not found at {path}"
     try:
-        text = _tail(path, MAX_LOG_BYTES)
+        text = tail(path, MAX_LOG_BYTES)
     except OSError as exc:
         return [], f"DHCP log not readable: {exc}"
     return get_backend(settings).parse_log(text), None

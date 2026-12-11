@@ -3,7 +3,20 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.responses import PlainTextResponse
 
 
+class MissingComponent(Exception):
+    """A page needs a server (Kea or Unbound) that is not installed."""
+
+    def __init__(self, component: str, user):
+        self.component, self.user = component, user
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(MissingComponent)
+    async def handle_missing_component(request: Request, exc: MissingComponent):
+        from .rendering import render
+
+        return render(request, "missing_component.html", status_code=404, user=exc.user, component=exc.component)
+
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, exc: StarletteHTTPException):
         if 300 <= exc.status_code < 400:

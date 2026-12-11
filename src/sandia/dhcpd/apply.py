@@ -4,7 +4,7 @@ import asyncio
 import os
 import shutil
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -27,6 +27,26 @@ class CommandResult:
     # reporting a real failure. Diagnostics needs this distinction to avoid
     # claiming "config is invalid" when it actually just couldn't check.
     command_missing: bool = False
+
+
+@dataclass(frozen=True)
+class ConfigTarget:
+    """One managed config file and the service that reads it: the DHCP
+    server's, or Unbound's (dns/target.py). The apply/rollback pipeline below
+    is the same for both."""
+
+    name: str  # "dhcp" | "dns"
+    conf_path: Path
+    backup_prefix: str
+    service_name: str
+    validator: str
+    check_args: Callable[[Path], tuple[str, ...]]
+    # (old text, new text) -> result of reloading the service without a
+    # restart, or None when it has to be restarted instead.
+    reload: Callable[[str, str], Awaitable[CommandResult | None]] | None = None
+    # Run on the whole installed configuration before the service loads it,
+    # for problems a check of the staged file alone cannot see.
+    tree_check: tuple[str, ...] | None = None
 
 
 @dataclass
@@ -73,7 +93,9 @@ def dir_problem(settings: Settings, directory: Path) -> str | None:
         f"refusing to write in {directory}: it must be owned by root or the Sandia user "
         f"and not writable by group or others (it is owned by uid {st.st_uid}, mode {st.st_mode & 0o777:o})"
     )
-    if directory.name == "kea":
+    if directory.name == "unbound":
+        message += f". Fix it with: chown root:root {directory} && chmod 755 {directory}"
+    elif directory.name == "kea":
         message += f". Debian's kea package creates it owned by _kea; fix it with: chown root:_kea {directory} && chmod 750 {directory}"
     return message
 
@@ -84,14 +106,33 @@ def _check_dir(settings: Settings, directory: Path) -> None:
         raise OSError(problem)
 
 
+def dhcp_target(settings: Settings) -> ConfigTarget:
+    backend = get_backend(settings)
+
+    async def reload(_old: str, _new: str) -> CommandResult | None:
+        if backend.name != "kea" or settings.dummy_data or not settings.kea_control_socket.exists():
+            return None
+        return await _reload_kea(settings)
+
+    return ConfigTarget(
+        name="dhcp",
+        conf_path=settings.dhcpd_conf_path,
+        backup_prefix=backend.backup_prefix,
+        service_name=settings.service_name,
+        validator=backend.validator,
+        check_args=backend.check_args,
+        reload=reload,
+    )
+
+
 @contextmanager
-def _staged(settings: Settings, text: str) -> Iterator[Path]:
+def _staged(settings: Settings, text: str, target: ConfigTarget | None = None) -> Iterator[Path]:
     """A private staging file next to the live config (see
     Settings.staging_dir), deleted afterwards. Each operation gets its own
     exclusively created file with a random name, so concurrent requests
     never share one and nothing can be planted at a predictable path
     (SEC-2026-02, fixed)."""
-    directory = settings.staging_dir
+    directory = (target.conf_path if target else settings.dhcpd_conf_path).parent
     _check_dir(settings, directory)
     fd, name = tempfile.mkstemp(prefix=".sandia-staged-", suffix=".conf", dir=directory)
     path = Path(name)
@@ -103,27 +144,28 @@ def _staged(settings: Settings, text: str) -> Iterator[Path]:
         path.unlink(missing_ok=True)
 
 
-async def _check(settings: Settings, path: Path) -> CommandResult:
-    backend = get_backend(settings)
+async def _check(settings: Settings, path: Path, target: ConfigTarget | None = None) -> CommandResult:
+    target = target or dhcp_target(settings)
     if settings.dummy_data:
-        return CommandResult(ok=True, stdout=f"dummy mode: skipping {backend.validator} -t", stderr="")
-    return await _run(*backend.check_args(path))
+        return CommandResult(ok=True, stdout=f"dummy mode: skipping {target.validator} check", stderr="")
+    return await _run(*target.check_args(path))
 
 
-async def validate_text(settings: Settings, text: str) -> CommandResult:
+async def validate_text(settings: Settings, text: str, target: ConfigTarget | None = None) -> CommandResult:
     """Validate a proposed config without installing it."""
     try:
-        with _staged(settings, text) as path:
-            return await _check(settings, path)
+        with _staged(settings, text, target) as path:
+            return await _check(settings, path, target)
     except OSError as exc:
         return CommandResult(ok=False, stdout="", stderr=str(exc))
 
 
-async def check_live_config(settings: Settings) -> CommandResult:
+async def check_live_config(settings: Settings, target: ConfigTarget | None = None) -> CommandResult:
     """Validate the config file actually on disk, read-only."""
-    if not settings.dummy_data and not settings.dhcpd_conf_path.exists():
-        return CommandResult(ok=False, stdout="", stderr=f"{settings.dhcpd_conf_path} does not exist")
-    return await _check(settings, settings.dhcpd_conf_path)
+    target = target or dhcp_target(settings)
+    if not settings.dummy_data and not target.conf_path.exists():
+        return CommandResult(ok=False, stdout="", stderr=f"{target.conf_path} does not exist")
+    return await _check(settings, target.conf_path, target)
 
 
 def _install(staged: Path, target: Path) -> None:
@@ -134,22 +176,18 @@ def _install(staged: Path, target: Path) -> None:
     os.replace(staged, target)
 
 
-def _backup(settings: Settings) -> Path | None:
+def _backup(settings: Settings, target: ConfigTarget) -> Path | None:
     """Copy the live config into a new backup file (None if there is no live
     config). "x" mode creates the file exclusively and never follows a
     symlink planted at its name."""
-    if not settings.dhcpd_conf_path.exists():
+    if not target.conf_path.exists():
         return None
     _check_dir(settings, settings.backup_dir)
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S%f")
-    backup = settings.backup_dir / f"{get_backend(settings).backup_prefix}.{stamp}"
-    with settings.dhcpd_conf_path.open("rb") as src, backup.open("xb") as dst:
+    backup = settings.backup_dir / f"{target.backup_prefix}.{stamp}"
+    with target.conf_path.open("rb") as src, backup.open("xb") as dst:
         shutil.copyfileobj(src, dst)
     return backup
-
-
-def _can_reload(settings: Settings) -> bool:
-    return get_backend(settings).name == "kea" and not settings.dummy_data and settings.kea_control_socket.exists()
 
 
 async def _reload_kea(settings: Settings) -> CommandResult:
@@ -165,39 +203,61 @@ async def _reload_kea(settings: Settings) -> CommandResult:
     return CommandResult(ok=False, stdout="", stderr=text or f"config-reload failed (result {response.get('result')})")
 
 
-async def _restart_and_verify(settings: Settings) -> str | None:
-    """Make the service load the installed config - config-reload over the
-    Kea control socket when one is configured, else a restart - and confirm
-    it's running. Returns None on success, otherwise the reason it failed."""
-    restarted = await (_reload_kea(settings) if _can_reload(settings) else restart_service(settings))
-    if not restarted.ok:
-        return (restarted.stderr or restarted.stdout).strip() or "systemctl restart failed"
-    status = await service_status(settings)
+async def _load_installed(settings: Settings, target: ConfigTarget, old: str, new: str) -> tuple[str | None, bool]:
+    """Make the service load the installed config - a reload when the target
+    offers one, else a restart - and confirm it's running. Returns (None on
+    success or the reason it failed, whether it was a reload)."""
+    if target.tree_check and not settings.dummy_data:
+        checked = await _run(*target.tree_check)
+        if not checked.ok:
+            return (checked.stderr or checked.stdout).strip() or f"{target.tree_check[0]} failed", True
+    reloaded = await target.reload(old, new) if target.reload else None
+    loaded = reloaded if reloaded is not None else await restart_service(settings, target)
+    if not loaded.ok:
+        return (loaded.stderr or loaded.stdout).strip() or "systemctl restart failed", reloaded is not None
+    status = await _settled_status(settings, target)
     if status != "active":
-        return f"{settings.service_name} is '{status}' after restart"
-    return None
+        return f"{target.service_name} is '{status}' after restart", reloaded is not None
+    return None, reloaded is not None
 
 
-async def apply_new_config(settings: Settings, new_text: str) -> ApplyResult:
+SETTLE_SECONDS = 90
+
+
+async def _settled_status(settings: Settings, target: ConfigTarget) -> str:
+    """The service state once systemd is done starting or reloading it. A
+    resolver loading hundreds of thousands of blocklist rules is 'reloading'
+    or 'activating' for many seconds, which is not a failure."""
+    status = await service_status(settings, target)
+    waited = 0
+    while status in ("activating", "reloading") and waited < SETTLE_SECONDS:
+        await asyncio.sleep(1)
+        waited += 1
+        status = await service_status(settings, target)
+    return status
+
+
+async def apply_new_config(settings: Settings, new_text: str, target: ConfigTarget | None = None) -> ApplyResult:
     """Stage -> validate -> install -> restart -> verify. The live config is
     only ever touched after validation succeeds; if the service doesn't come
     back up on the new config, the previous one is restored and the service
     restarted on it. Callers hold config_lock."""
+    target = target or dhcp_target(settings)
+    old_text = target.conf_path.read_text() if target.conf_path.exists() else ""
     try:
-        with _staged(settings, new_text) as staged:
-            checked = await _check(settings, staged)
+        with _staged(settings, new_text, target) as staged:
+            checked = await _check(settings, staged, target)
             if not checked.ok:
                 return ApplyResult(ok=False, stage="check", output=checked.stderr or checked.stdout)
-            backup = _backup(settings)
-            _install(staged, settings.dhcpd_conf_path)
+            backup = _backup(settings, target)
+            _install(staged, target.conf_path)
     except OSError as exc:
         return ApplyResult(ok=False, stage="apply", output=str(exc))
 
-    reloaded = _can_reload(settings)
-    failure = await _restart_and_verify(settings)
+    failure, reloaded = await _load_installed(settings, target, old_text, new_text)
     if failure is None:
         action = "reloaded its configuration" if reloaded else "restarted"
-        return ApplyResult(ok=True, stage="", output=f"installed; {settings.service_name} {action}", backup=backup)
+        return ApplyResult(ok=True, stage="", output=f"installed; {target.service_name} {action}", backup=backup)
 
     if backup is None:
         return ApplyResult(
@@ -206,13 +266,15 @@ async def apply_new_config(settings: Settings, new_text: str) -> ApplyResult:
             output=f"{failure}\nThere was no previous config to roll back to; the new config is still installed.",
         )
     try:
-        with _staged(settings, backup.read_text()) as staged:
-            _install(staged, settings.dhcpd_conf_path)
+        with _staged(settings, backup.read_text(), target) as staged:
+            _install(staged, target.conf_path)
     except OSError as exc:
         return ApplyResult(ok=False, stage="restart", output=f"{failure}\nRollback failed: {exc}")
-    rollback_failure = await _restart_and_verify(settings)
+    # The failed config never loaded, so a reload would be a no-op for some
+    # settings; the service gets the restored file the same way.
+    rollback_failure, _ = await _load_installed(settings, target, new_text, old_text)
     if rollback_failure is None:
-        rollback = f"Rolled back to the previous config ({backup.name}); {settings.service_name} is running again."
+        rollback = f"Rolled back to the previous config ({backup.name}); {target.service_name} is running again."
     else:
         rollback = f"Rolled back to the previous config ({backup.name}), but the service still failed: {rollback_failure}"
     return ApplyResult(ok=False, stage="restart", output=f"{failure}\n{rollback}")
@@ -235,33 +297,37 @@ async def apply_config(settings: Settings, config: DhcpdConfig) -> ApplyResult:
     return await apply_new_config(settings, text)
 
 
-async def restart_service(settings: Settings) -> CommandResult:
+def _service_name(settings: Settings, target: ConfigTarget | None) -> str:
+    return target.service_name if target else settings.service_name
+
+
+async def restart_service(settings: Settings, target: ConfigTarget | None = None) -> CommandResult:
     if settings.dummy_data:
         return CommandResult(ok=True, stdout="dummy mode: service restarted (simulated)", stderr="")
-    return await _run("systemctl", "restart", settings.service_name)
+    return await _run("systemctl", "restart", _service_name(settings, target))
 
 
-async def enable_service(settings: Settings) -> CommandResult:
+async def enable_service(settings: Settings, target: ConfigTarget | None = None) -> CommandResult:
     if settings.dummy_data:
         return CommandResult(ok=True, stdout="dummy mode: service enabled (simulated)", stderr="")
-    return await _run("systemctl", "enable", settings.service_name)
+    return await _run("systemctl", "enable", _service_name(settings, target))
 
 
-async def disable_service(settings: Settings) -> CommandResult:
+async def disable_service(settings: Settings, target: ConfigTarget | None = None) -> CommandResult:
     if settings.dummy_data:
         return CommandResult(ok=True, stdout="dummy mode: service disabled (simulated)", stderr="")
-    return await _run("systemctl", "disable", settings.service_name)
+    return await _run("systemctl", "disable", _service_name(settings, target))
 
 
-async def service_status(settings: Settings) -> str:
+async def service_status(settings: Settings, target: ConfigTarget | None = None) -> str:
     if settings.dummy_data:
         return "active"
-    result = await _run("systemctl", "is-active", settings.service_name)
+    result = await _run("systemctl", "is-active", _service_name(settings, target))
     return result.stdout.strip() or "unknown"
 
 
-async def service_is_enabled(settings: Settings) -> bool:
+async def service_is_enabled(settings: Settings, target: ConfigTarget | None = None) -> bool:
     if settings.dummy_data:
         return True
-    result = await _run("systemctl", "is-enabled", settings.service_name)
+    result = await _run("systemctl", "is-enabled", _service_name(settings, target))
     return result.ok

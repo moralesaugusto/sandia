@@ -1,0 +1,14 @@
+unbound-checkconf: no errors in /etc/unbound/unbound.conf
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 21686
+;; ->>HEADER<<- opcode: QUERY, status: NXDOMAIN, id: 8851
+Dec 11 04:16:57 host unbound[1313]: [1313:0] query: 127.0.0.1 bad.example.com. A IN
+Dec 11 04:16:57 host unbound[1313]: [1313:0] info: bad.example.com. transparent 127.0.0.1@47637 bad.example.com. A IN
+Dec 11 04:16:57 host unbound[1313]: [1313:0] info: rpz: applied [mylist] bad.example.com. rpz-nxdomain 127.0.0.1@47637 bad.example.com. A IN
+Dec 11 04:16:57 host unbound[1313]: [1313:0] reply: 127.0.0.1 bad.example.com. A IN NXDOMAIN 0.000000 1 44
+Dec 11 04:16:57 host unbound[1313]: [1313:0] query: 127.0.0.1 sub.bad.example.com. A IN
+Dec 11 04:16:57 host unbound[1313]: [1313:0] info: bad.example.com. transparent 127.0.0.1@54062 sub.bad.example.com. A IN
+Dec 11 04:16:57 host unbound[1313]: [1313:0] info: rpz: applied [mylist] *.bad.example.com. rpz-nxdomain 127.0.0.1@54062 sub.bad.example.com. A IN
+Dec 11 04:16:57 host unbound[1313]: [1313:0] reply: 127.0.0.1 sub.bad.example.com. A IN NXDOMAIN 0.000000 1 48
+Dec 11 04:16:57 host unbound[1313]: [1313:0] query: 127.0.0.1 allow.example.com. A IN
+Dec 11 04:16:57 host unbound[1313]: [1313:0] info: rpz: applied [mylist] allow.example.com. rpz-passthru 127.0.0.1@60896 allow.example.com. A IN
+Dec 11 04:16:57 host unbound[1313]: [1313:0] reply: 127.0.0.1 allow.example.com. A IN NOERROR 0.255804 0 108

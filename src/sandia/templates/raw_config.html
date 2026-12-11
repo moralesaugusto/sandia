@@ -1,22 +1,25 @@
 {% extends "base.html" %}
 {% block title %}{{ _("Raw Config") }} - Sandia{% endblock %}
 {% block content %}
+{% set raw_base = raw_base or "/config/raw" %}
 <h1 class="text-xl font-semibold mb-2">{{ _("Raw Configuration") }}</h1>
-{% if dhcp_backend.name == 'isc' %}
+{% if raw_kind == 'dns' %}
+<p class="text-sm text-slate-500 mb-6">{{ _("The file Sandia manages for Unbound, shown exactly as it is on disk. Other files in /etc/unbound/unbound.conf.d are not touched. It is validated with unbound-checkconf before it is installed.") }}</p>
+{% elif dhcp_backend.name == 'isc' %}
 <p class="text-sm text-slate-500 mb-6">{{ _("Full text of dhcpd.conf, including any constructs (shared-networks, classes, keys, ...) the structured pages don't manage.") }}</p>
 {% else %}
 <p class="text-sm text-slate-500 mb-6">{{ _("Full text of kea-dhcp4.conf, shown exactly as it is on disk. Use it for anything the structured pages don't manage; it is validated with kea-dhcp4 -t before it is installed.") }}</p>
 {% endif %}
 
-<form method="post" action="/config/raw/apply" class="space-y-4">{{ csrf_input() }}
+<form method="post" action="{{ raw_base }}/apply" class="space-y-4">{{ csrf_input() }}
   <textarea name="text" rows="28" class="w-full font-mono text-sm bg-slate-900 border border-slate-800 rounded-xl p-4 focus:outline-none focus:ring-2 focus:ring-emerald-500" {% if user.role == 'viewer' %}readonly{% endif %}>{{ text }}</textarea>
 
   {% if user.role in ('admin', 'operator') %}
   <div id="validate-result"></div>
   <div id="diff-result"></div>
   <div class="flex gap-3">
-    <button type="button" hx-post="/config/raw/validate" hx-target="#validate-result" hx-swap="innerHTML" class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('check', 'w-4 h-4') }} {{ _("Validate") }}</button>
-    <button type="button" hx-post="/config/raw/diff" hx-target="#diff-result" hx-swap="innerHTML" class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('diff', 'w-4 h-4') }} {{ _("Show diff") }}</button>
+    <button type="button" hx-post="{{ raw_base }}/validate" hx-target="#validate-result" hx-swap="innerHTML" class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('check', 'w-4 h-4') }} {{ _("Validate") }}</button>
+    <button type="button" hx-post="{{ raw_base }}/diff" hx-target="#diff-result" hx-swap="innerHTML" class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('diff', 'w-4 h-4') }} {{ _("Show diff") }}</button>
     <button type="submit" class="flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 hover:from-pink-400 hover:to-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('send', 'w-4 h-4') }} {{ _("Review and apply") }}</button>
   </div>
   {% endif %}

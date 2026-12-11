@@ -1,0 +1,215 @@
+"""Unbound's query log, from the journal (or a log file). With
+`log-queries`, `log-replies` and `log-local-actions` Unbound writes, per
+query:
+
+    query: 192.168.1.20 example.com. A IN
+    info: ads.example. always_nxdomain 192.168.1.20@40470 ads.example. A IN
+    reply: 192.168.1.20 example.com. A IN NOERROR 0.309934 0 103
+
+(the info line only when a local-zone action applied). A query counts as
+blocked only when such an action line says so - an NXDOMAIN from the
+upstream is never reported as a block. Lines look like journalctl's "short"
+output ("Dec 11 04:04:39 host unbound[867]: [867:0] reply: ...") or a log
+file with Unbound's own `[1796961880] unbound[867:0] reply: ...` prefix.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime
+
+from ..config import JOURNAL, Settings
+from ..diagnostics.dhcp_log import MAX_LOG_BYTES, read_journal, tail
+
+# Local-zone actions that answer without asking an upstream; "transparent"
+# and "static" match without blocking anything.
+BLOCKING_ACTIONS = {
+    "always_nxdomain",
+    "always_refuse",
+    "always_null",
+    "deny",
+    "refuse",
+    "redirect",
+    "always_transparent_deny",
+}
+
+DNS_JOURNAL_LINES = 60_000
+
+_SHORT_RE = re.compile(
+    r"^(?P<ts>\w{3}\s+\d+\s+\d{2}:\d{2}:\d{2})\s+\S+\s+unbound(?:\[\d+\])?:\s+(?:\[\d+:\d+\]\s+)?(?P<msg>.*)$"
+)
+_FILE_RE = re.compile(r"^\[(?P<epoch>\d+)\]\s+unbound\[\d+:\d+\]\s+(?P<msg>.*)$")
+_REPLY_RE = re.compile(
+    r"^reply: (?P<client>\S+) (?P<name>\S+) (?P<type>\S+) IN (?P<rcode>\S+) (?P<secs>[\d.]+) (?P<cached>[01]) (?P<size>\d+)"
+)
+_ACTION_RE = re.compile(
+    r"^info: (?P<zone>\S+) (?P<action>\S+) (?P<client>[^\s@]+)@\d+ (?P<name>\S+) (?P<type>\S+) IN$"
+)
+_RPZ_RE = re.compile(
+    r"^info: rpz: applied \[(?P<list>[^\]]*)\] (?P<trigger>\S+) (?P<action>\S+) (?P<client>[^\s@]+)@\d+ (?P<name>\S+) (?P<type>\S+) IN"
+)
+
+
+@dataclass
+class DnsQuery:
+    timestamp: str  # syslog style, "Dec 11 04:04:39"
+    client: str
+    name: str  # lower case, no trailing dot
+    qtype: str
+    rcode: str
+    cached: bool
+    seconds: float
+    blocked_by: str | None  # the local zone or blocklist that answered, else None
+    action: str | None
+    epoch: int = 0  # seconds since 1970; the journal gives no year, so this is the latest such date
+
+
+def _name(raw: str) -> str:
+    return raw.lower().rstrip(".") or "."
+
+
+def _short_epoch(timestamp: str, now: float) -> int:
+    """Epoch of a syslog timestamp ("Dec 11 04:04:39"), taking the most recent
+    year that does not put it in the future."""
+    current = datetime.fromtimestamp(now)
+    try:
+        moment = datetime.strptime(f"{current.year} {timestamp}", "%Y %b %d %H:%M:%S")
+        if moment > current:
+            moment = moment.replace(year=current.year - 1)
+    except ValueError:
+        return 0
+    return int(moment.timestamp())
+
+
+def parse_query_log(text: str) -> list[DnsQuery]:
+    now = time.time()
+    queries: list[DnsQuery] = []
+    pending: dict[tuple[str, str, str], tuple[str, str]] = {}
+    for line in text.splitlines():
+        match = _SHORT_RE.match(line)
+        if match:
+            timestamp = match.group("ts")
+            epoch = _short_epoch(timestamp, now)
+        elif match := _FILE_RE.match(line):
+            epoch = int(match.group("epoch"))
+            moment = datetime.fromtimestamp(epoch)
+            timestamp = f"{moment:%b} {moment.day:2d} {moment:%H:%M:%S}"
+        else:
+            continue
+        msg = match.group("msg")
+        if msg.startswith("reply: "):
+            reply = _REPLY_RE.match(msg)
+            if not reply:
+                continue
+            name = _name(reply["name"])
+            blocked = pending.pop((reply["client"], name, reply["type"]), None)
+            queries.append(
+                DnsQuery(
+                    timestamp=timestamp,
+                    client=reply["client"],
+                    name=name,
+                    qtype=reply["type"],
+                    rcode=reply["rcode"],
+                    cached=reply["cached"] == "1",
+                    seconds=float(reply["secs"]),
+                    blocked_by=blocked[0] if blocked else None,
+                    action=blocked[1] if blocked else None,
+                    epoch=epoch,
+                )
+            )
+        elif msg.startswith("info: rpz:"):
+            rpz = _RPZ_RE.match(msg)
+            if rpz and rpz["action"] != "rpz-passthru":
+                pending[(rpz["client"], _name(rpz["name"]), rpz["type"])] = (
+                    f"rpz:{rpz['list']}",
+                    rpz["action"],
+                )
+        elif msg.startswith("info: "):
+            action = _ACTION_RE.match(msg)
+            if action and action["action"] in BLOCKING_ACTIONS:
+                pending[(action["client"], _name(action["name"]), action["type"])] = (
+                    _name(action["zone"]),
+                    action["action"],
+                )
+    return queries
+
+
+def cleared_file(settings: Settings):
+    return settings.data_dir / "dns-log-cleared"
+
+
+def clear_log(settings: Settings) -> None:
+    """Hides everything logged so far. Unbound's journal itself is not
+    deleted (it is shared with other services); Sandia just stops reading
+    entries up to now."""
+    cleared_file(settings).write_text(str(int(time.time()) + 1))
+
+
+def load_dns_queries(settings: Settings) -> tuple[list[DnsQuery], str | None]:
+    """(queries oldest first, reason the log is unavailable or None)."""
+    queries, unavailable = _read_queries(settings)
+    try:
+        cleared = int(cleared_file(settings).read_text())
+    except (OSError, ValueError):
+        return queries, unavailable
+    return [q for q in queries if q.epoch >= cleared], unavailable
+
+
+def _read_queries(settings: Settings) -> tuple[list[DnsQuery], str | None]:
+    path = settings.dns_log_path
+    if path == JOURNAL and not settings.dummy_data:
+        text, unavailable = read_journal(
+            settings,
+            settings.unbound_service_name,
+            DNS_JOURNAL_LINES,
+            MAX_LOG_BYTES * 4,
+        )
+        return ([], unavailable) if unavailable else (parse_query_log(text), None)
+    if not path.exists():
+        return [], f"DNS log not found at {path}"
+    try:
+        text = tail(path, MAX_LOG_BYTES * 4)
+    except OSError as exc:
+        return [], f"DNS log not readable: {exc}"
+    return parse_query_log(text), None
+
+
+def top(queries: list[DnsQuery], key, limit: int = 10) -> list[tuple[str, int]]:
+    return Counter(key(q) for q in queries).most_common(limit)
+
+
+STATUSES = ("blocked", "allowed", "nxdomain", "servfail", "cached")
+
+
+def filter_queries(
+    queries: list[DnsQuery],
+    text: str = "",
+    qtype: str = "",
+    status: str = "",
+    macs: dict[str, str] | None = None,
+) -> list[DnsQuery]:
+    """Newest first. `text` matches the name, the client address or the
+    client's MAC address (`macs` maps client address to MAC)."""
+    text = text.strip().lower()
+    macs = macs or {}
+    out = []
+    for query in reversed(queries):
+        if text and text not in query.name and text not in query.client and text not in macs.get(query.client, ""):
+            continue
+        if qtype and query.qtype != qtype:
+            continue
+        if status == "blocked" and not query.blocked_by:
+            continue
+        if status == "allowed" and query.blocked_by:
+            continue
+        if status == "nxdomain" and query.rcode != "NXDOMAIN":
+            continue
+        if status == "servfail" and query.rcode != "SERVFAIL":
+            continue
+        if status == "cached" and not query.cached:
+            continue
+        out.append(query)
+    return out

@@ -1,0 +1,14 @@
+{% if error %}
+<div class="rounded-md px-3 py-2 bg-red-950 text-red-300 border border-red-900">{{ error }}</div>
+{% elif not results %}
+<p class="text-slate-500">{{ _("No upstream servers entered: Unbound resolves from the root servers.") }}</p>
+{% else %}
+<ul class="space-y-1">
+  {% for r in results %}
+  <li class="flex items-start gap-2"><span class="w-2.5 h-2.5 rounded-full {% if r.ok %}bg-emerald-500{% else %}bg-red-500{% endif %} shrink-0 mt-1.5"></span>
+    <span><span class="font-mono">{{ r.server }}</span> <span class="text-xs text-slate-500">{{ _("DNS-over-TLS") if r.encrypted else _("plain") }}</span>
+      <span class="{% if r.ok %}text-slate-400{% else %}text-red-400{% endif %}">{{ _("reachable") if r.ok else _("not reachable") }}{% if r.ok %}, {{ "%.0f" % r.milliseconds }} ms{% endif %}: {{ r.detail }}</span></span></li>
+  {% endfor %}
+</ul>
+<p class="text-xs text-slate-500 mt-2">{{ _("Tested from this machine with a query for example.com. Nothing was saved.") }}</p>
+{% endif %}

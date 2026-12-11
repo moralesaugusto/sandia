@@ -1,0 +1,29 @@
+{% from "base.html" import icon with context %}
+{% if name %}
+<div class="px-3 py-2 text-xs text-slate-400 border-b border-slate-700 font-mono break-all">{{ name }}</div>
+<a href="/dns/queries?q={{ name | urlencode }}" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">{{ icon('search', 'w-4 h-4') }} {{ _("View queries for this domain") }}</a>
+{% if user.role in ('admin', 'operator') %}
+  {% if verdict and verdict.action == 'blocked' %}
+  <div class="px-3 py-1 text-xs text-slate-500">{{ _("Blocked by rule {rule}", rule=verdict.rule) }}</div>
+  {% endif %}
+  {% if not verdict or verdict.action != 'blocked' %}
+  <form method="post" action="/dns/rules/quick">{{ csrf_input() }}<input type="hidden" name="action" value="block"><input type="hidden" name="domain" value="{{ name }}">
+    <button type="submit" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700 text-red-400">{{ icon('block', 'w-4 h-4') }} {{ _("Block this domain") }}</button></form>
+  {% endif %}
+  {% if by.startswith('rpz:') %}
+  <div class="px-3 py-1 text-xs text-slate-500 max-w-64">{{ _("Blocked by the {list} blocklist. Allow rules do not override blocklists.", list=by[4:]) }}</div>
+  {% elif not verdict or verdict.action != 'allowed' %}
+  <form method="post" action="/dns/rules/quick">{{ csrf_input() }}<input type="hidden" name="action" value="allow"><input type="hidden" name="domain" value="{{ name }}">
+    <button type="submit" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700">{{ icon('check', 'w-4 h-4') }} {{ _("Allow this domain") }}</button></form>
+  {% endif %}
+  <form method="post" action="/dns/flush">{{ csrf_input() }}<input type="hidden" name="domain" value="{{ name }}">
+    <button type="submit" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700">{{ icon('refresh', 'w-4 h-4') }} {{ _("Flush from cache") }}</button></form>
+{% endif %}
+<button type="button" onclick="navigator.clipboard.writeText({{ name | tojson | forceescape }})" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700">{{ icon('clipboard', 'w-4 h-4') }} {{ _("Copy domain") }}</button>
+{% endif %}
+{% if client %}
+<div class="px-3 py-2 text-xs text-slate-400 border-b border-slate-700 border-t font-mono">{{ client }}{% if hostname %} <span class="font-sans">{{ hostname }}</span>{% endif %}</div>
+<a href="/dns/queries?q={{ client | urlencode }}" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">{{ icon('search', 'w-4 h-4') }} {{ _("View queries from this client") }}</a>
+{% if lease and lease.mac %}<a href="/devices/{{ lease.mac | urlencode }}" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">{{ icon('devices', 'w-4 h-4') }} {{ _("Open device") }}</a>{% endif %}
+<button type="button" onclick="navigator.clipboard.writeText({{ client | tojson | forceescape }})" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700">{{ icon('clipboard', 'w-4 h-4') }} {{ _("Copy IP address") }}</button>
+{% endif %}

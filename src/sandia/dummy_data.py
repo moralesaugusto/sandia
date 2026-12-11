@@ -1,4 +1,13 @@
+import random
+import time
+from datetime import datetime, timedelta
+
+from sqlmodel import Session, select
+
 from .config import Settings
+from .dns.config_file import render_dns_config
+from .dns.model import Blocklist, DnsConfig, Record, Upstream
+from .models import DnsStatSample
 
 DUMMY_CONF = """\
 authoritative;
@@ -182,3 +191,138 @@ def seed_dummy_data(settings: Settings) -> None:
     settings.dhcp_log_path.parent.mkdir(parents=True, exist_ok=True)
     if not settings.dhcp_log_path.exists():
         settings.dhcp_log_path.write_text(DUMMY_KEA_LOG if kea else DUMMY_DHCP_LOG)
+
+
+_DUMMY_DOMAINS = [
+    ("example.com", 30),
+    ("debian.org", 14),
+    ("github.com", 18),
+    ("cdn.example.net", 12),
+    ("time.example.org", 6),
+    ("ads.tracker.example", 10),
+    ("telemetry.vendor.example", 7),
+    ("nas.lan", 9),
+    ("printer.lan", 4),
+    ("nonexistent.invalid", 3),
+]
+_DUMMY_CLIENTS = [
+    "192.168.50.101",
+    "192.168.50.103",
+    "192.168.50.50",
+    "192.168.50.60",
+    "10.0.5.75",
+]
+_BLOCKED = {"ads.tracker.example", "telemetry.vendor.example"}
+
+
+def _dummy_dns_config() -> DnsConfig:
+    return DnsConfig(
+        listen=["0.0.0.0"],
+        access=[
+            ("127.0.0.0/8", "allow"),
+            ("192.168.50.0/24", "allow"),
+            ("10.0.5.0/24", "allow"),
+        ],
+        upstreams=[
+            Upstream("1.1.1.1", "cloudflare-dns.com"),
+            Upstream("9.9.9.9", "dns.quad9.net"),
+        ],
+        rules=[
+            "||ads.tracker.example^",
+            "||telemetry.vendor.example^",
+            "@@||ok.tracker.example^",
+            "192.168.50.51 nas.lan",
+        ],
+        records=[Record("printer.lan", "A", "192.168.50.50", 300, True)],
+        blocklists=[Blocklist("rpz.example-ads.test", "https://example.invalid/ads.rpz")],
+    )
+
+
+def _dummy_dns_log(now: datetime) -> str:
+    rng = random.Random(7)
+    names = [name for name, weight in _DUMMY_DOMAINS for _ in range(weight)]
+    lines = []
+    moment = now - timedelta(hours=3)
+    for _i in range(600):
+        moment += timedelta(seconds=rng.randint(5, 30))
+        name, client = rng.choice(names), rng.choice(_DUMMY_CLIENTS)
+        qtype = rng.choice(["A", "A", "AAAA"])
+        stamp = f"{moment:%b} {moment.day:2d} {moment:%H:%M:%S} dummy unbound[1]: [1:0]"
+        lines.append(f"{stamp} query: {client} {name}. {qtype} IN")
+        if name in _BLOCKED:
+            lines.append(
+                f"{stamp} info: {name}. always_nxdomain {client}@40000 {name}. {qtype} IN"
+            )
+            lines.append(
+                f"{stamp} reply: {client} {name}. {qtype} IN NXDOMAIN 0.000000 1 40"
+            )
+        elif name == "nonexistent.invalid":
+            lines.append(
+                f"{stamp} reply: {client} {name}. {qtype} IN NXDOMAIN 0.0{rng.randint(10, 99)}000 0 109"
+            )
+        else:
+            cached = rng.random() < 0.6
+            lines.append(
+                f"{stamp} reply: {client} {name}. {qtype} IN NOERROR {0.0 if cached else rng.uniform(0.01, 0.4):.6f} {int(cached)} 80"
+            )
+    return "\n".join(lines) + "\n"
+
+
+_DUMMY_DNS_STATS = """\
+total.num.queries=600
+total.num.cachehits=360
+total.num.cachemiss=240
+total.num.prefetch=12
+total.recursion.time.avg=0.092
+time.up=10800
+num.query.type.A=420
+num.query.type.AAAA=180
+num.query.tls=40
+num.query.https=25
+num.query.class.IN=600
+num.answer.rcode.NOERROR=480
+num.answer.rcode.NXDOMAIN=118
+num.answer.rcode.SERVFAIL=2
+num.answer.secure=210
+num.answer.bogus=0
+mem.cache.rrset=412000
+mem.cache.message=205000
+"""
+
+
+def seed_dummy_dns(settings: Settings, engine) -> None:
+    """Synthetic Unbound config, query log, counters and history, written
+    once like the DHCP dummy files."""
+    folder = settings.unbound_conf_path.parent
+    folder.mkdir(parents=True, exist_ok=True)
+    if not settings.unbound_conf_path.exists():
+        settings.unbound_conf_path.write_text(render_dns_config(_dummy_dns_config()))
+    if not settings.dns_log_path.exists():
+        settings.dns_log_path.write_text(_dummy_dns_log(datetime.now()))
+    if not settings.dns_dummy_stats_path.exists():
+        settings.dns_dummy_stats_path.write_text(_DUMMY_DNS_STATS)
+    with Session(engine) as session:
+        if session.exec(select(DnsStatSample)).first() is None:
+            rng = random.Random(11)
+            now, total, hits = int(time.time()), 0, 0
+            for minute in range(24 * 60, 0, -5):
+                step = (
+                    rng.randint(2, 30)
+                    if 7 * 60 < (24 * 60 - minute) % 1440 < 23 * 60
+                    else rng.randint(0, 6)
+                )
+                total, hits = total + step, hits + int(step * 0.6)
+                session.add(
+                    DnsStatSample(
+                        ts=now - minute * 60,
+                        up=86400 - minute * 60,
+                        queries=total,
+                        cachehits=hits,
+                        cachemiss=total - hits,
+                        noerror=int(total * 0.8),
+                        nxdomain=int(total * 0.19),
+                        servfail=total // 300,
+                        refused=0,
+                    )
+                )
+            session.commit()

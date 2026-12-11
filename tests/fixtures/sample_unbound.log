@@ -1,0 +1,24 @@
+Dec 11 04:04:49 host unbound[1178]: [1178:0] query: 127.0.0.1 nas.lan.test. A IN
+Dec 11 04:04:49 host unbound[1178]: [1178:0] info: lan.test. static 127.0.0.1@36032 nas.lan.test. A IN
+Dec 11 04:04:49 host unbound[1178]: [1178:0] reply: 127.0.0.1 nas.lan.test. A IN NOERROR 0.000000 1 57
+Dec 11 04:04:49 host unbound[1178]: [1178:0] query: 127.0.0.1 nas.lan.test. AAAA IN
+Dec 11 04:04:49 host unbound[1178]: [1178:0] info: lan.test. static 127.0.0.1@35905 nas.lan.test. AAAA IN
+Dec 11 04:04:49 host unbound[1178]: [1178:0] reply: 127.0.0.1 nas.lan.test. AAAA IN NOERROR 0.000000 1 41
+Dec 11 04:04:49 host unbound[1178]: [1178:0] query: 127.0.0.1 ads.example. A IN
+Dec 11 04:04:49 host unbound[1178]: [1178:0] info: ads.example. always_nxdomain 127.0.0.1@38732 ads.example. A IN
+Dec 11 04:04:49 host unbound[1178]: [1178:0] reply: 127.0.0.1 ads.example. A IN NXDOMAIN 0.000000 1 40
+Dec 11 04:04:49 host unbound[1178]: [1178:0] query: 127.0.0.1 ads.example. AAAA IN
+Dec 11 04:04:49 host unbound[1178]: [1178:0] info: ads.example. always_nxdomain 127.0.0.1@40949 ads.example. AAAA IN
+Dec 11 04:04:49 host unbound[1178]: [1178:0] reply: 127.0.0.1 ads.example. AAAA IN NXDOMAIN 0.000000 1 40
+Dec 11 04:04:49 host unbound[1178]: [1178:0] query: 127.0.0.1 debian.org. A IN
+Dec 11 04:04:50 host unbound[1178]: [1178:0] reply: 127.0.0.1 debian.org. A IN NOERROR 0.426192 0 103
+Dec 11 04:04:50 host unbound[1178]: [1178:0] query: 127.0.0.1 debian.org. AAAA IN
+Dec 11 04:04:50 host unbound[1178]: [1178:0] reply: 127.0.0.1 debian.org. AAAA IN NOERROR 0.006471 0 151
+Dec 11 04:04:50 host unbound[1178]: [1178:0] query: 127.0.0.1 example.com. A IN
+Dec 11 04:04:50 host unbound[1178]: [1178:0] reply: 127.0.0.1 example.com. A IN NOERROR 0.110568 0 72
+Dec 11 04:04:50 host unbound[1178]: [1178:0] query: 127.0.0.1 example.com. AAAA IN
+Dec 11 04:04:50 host unbound[1178]: [1178:0] reply: 127.0.0.1 example.com. AAAA IN NOERROR 0.026534 0 96
+Dec 11 04:04:50 host unbound[1178]: [1178:0] query: 127.0.0.1 nonexistent-zz.debian.org. A IN
+Dec 11 04:04:50 host unbound[1178]: [1178:0] reply: 127.0.0.1 nonexistent-zz.debian.org. A IN NXDOMAIN 0.080524 0 107
+Dec 11 04:04:50 host unbound[1178]: [1178:0] query: 127.0.0.1 nonexistent-zz.debian.org. AAAA IN
+Dec 11 04:04:50 host unbound[1178]: [1178:0] reply: 127.0.0.1 nonexistent-zz.debian.org. AAAA IN NXDOMAIN 0.000000 0 107

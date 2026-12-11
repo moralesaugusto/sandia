@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Not installed") }} - Sandia{% endblock %}
+{% block content %}
+<div class="max-w-2xl">
+  <h1 class="text-xl font-semibold mb-3 flex items-center gap-2">{{ icon('warning', 'w-5 h-5 text-amber-400') }} {{ _("The Unbound DNS server is not installed") }}</h1>
+  <p class="text-sm text-slate-400 mb-4">{{ _("The DNS pages need Unbound, which is optional. Install it by running the installer again as root from the Sandia directory (see Install in the README):") }}</p>
+  <pre class="bg-slate-900 border border-slate-800 rounded-lg p-4 text-sm font-mono mb-4">cd /opt/sandia
+./install.sh --with unbound   # or --with both</pre>
+  <p class="text-sm text-slate-500">{{ _("Packages that are already installed are kept. Afterwards restart Sandia: systemctl restart sandia") }}</p>
+</div>
+{% endblock %}

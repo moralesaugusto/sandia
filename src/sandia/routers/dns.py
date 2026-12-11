@@ -1,0 +1,1189 @@
+import re
+import time
+from pathlib import Path
+
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
+from fastapi.responses import RedirectResponse
+from sqlmodel import Session, delete
+
+from ..audit import log_action
+from ..config import Settings, get_settings
+from ..db import get_session
+from ..dhcpd.apply import (
+    disable_service,
+    enable_service,
+    restart_service,
+    service_is_enabled,
+    service_status,
+    validate_text,
+)
+from ..dhcpd.backend import load_current_leases, load_lease_records
+from ..dhcpd.parser import ParseError
+from ..diff import unified_diff_lines
+from ..dns import certs, lists, rules, upstreams
+from ..dns.config_file import parse_dns_config, render_dns_config
+from ..dns.ctrl import UnboundControlError, run_control
+from ..dns.health import check_dns
+from ..dns.model import (
+    BLOCK_MODES,
+    RECORD_TYPES,
+    ZONE_SUFFIX,
+    Blocklist,
+    DnsConfig,
+    Record,
+)
+from ..dns.options import GROUPS, OPTIONS, validate_option
+from ..dns.probe import QTYPES, ProbeError, probe
+from ..dns.querylog import STATUSES, clear_log, filter_queries, load_dns_queries, top
+from ..dns.stats import history, read_stats, summarize
+from ..dns.target import dns_target
+from ..errors import MissingComponent
+from ..i18n import _
+from ..models import DnsStatSample, User
+from ..pending_changes import propose_change
+from ..rendering import render, set_flash
+from ..security import require_login, require_role
+
+MAX_ROWS = 500
+RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400}
+
+
+def _require_dns(
+    settings: Settings = Depends(get_settings), user: User = Depends(require_login)
+) -> None:
+    if not settings.dns_enabled:
+        raise MissingComponent("dns", user)
+
+
+router = APIRouter(prefix="/dns", dependencies=[Depends(_require_dns)])
+
+
+def _live_text(settings: Settings) -> str:
+    path = settings.unbound_conf_path
+    return path.read_text() if path.exists() else ""
+
+
+def _load(settings: Settings) -> DnsConfig:
+    text = _live_text(settings)
+    return parse_dns_config(text) if text.strip() else DnsConfig()
+
+
+def _propose(
+    request: Request,
+    session: Session,
+    settings: Settings,
+    user: User,
+    config: DnsConfig,
+    action: str,
+    detail: str,
+    success: str,
+    return_url: str,
+):
+    """Render the edited model and send the user to the Review page; an edit
+    that cannot be written fails here, before review."""
+    try:
+        text = render_dns_config(config)
+    except (ParseError, ValueError) as exc:
+        log_action(session, request, user, f"{action}_failed", str(exc), success=False)
+        set_flash(
+            request,
+            _("Apply failed ({stage}): {output}", stage="check", output=str(exc)),
+            kind="error",
+        )
+        return RedirectResponse(return_url, status_code=303)
+    return propose_change(
+        request, settings, user, text, action, detail, success, return_url, target="dns"
+    )
+
+
+def _client_names(settings: Settings) -> dict[str, str]:
+    return {
+        lease.ip: lease.hostname
+        for lease in load_current_leases(settings)
+        if lease.hostname
+    }
+
+
+def _client_macs(settings: Settings) -> dict[str, str]:
+    """Client address -> MAC, from the lease history (oldest first) overridden
+    by the current leases. A client with no lease has no known MAC."""
+    macs = {lease.ip: lease.mac for lease in load_lease_records(settings) if lease.mac}
+    macs.update({lease.ip: lease.mac for lease in load_current_leases(settings) if lease.mac})
+    return macs
+
+
+@router.get("")
+async def overview(
+    request: Request,
+    range: str = "24h",
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+    session: Session = Depends(get_session),
+):
+    range = range if range in RANGES else "24h"
+    status = await service_status(settings, dns_target(settings))
+    stats_error, summary = None, None
+    try:
+        summary = summarize(await read_stats(settings))
+    except UnboundControlError as exc:
+        stats_error = str(exc)
+    queries, log_unavailable = load_dns_queries(settings)
+    blocked = [q for q in queries if q.blocked_by]
+    try:
+        config = _load(settings)
+        config_error = None
+    except ParseError as exc:
+        config, config_error = DnsConfig(), str(exc)
+    series = history(session, time.time() - RANGES[range])
+    peak = max((b["queries"] for b in series), default=0)
+    return render(
+        request,
+        "dns/overview.html",
+        user=user,
+        status=status,
+        summary=summary,
+        stats_error=stats_error,
+        config=config,
+        config_error=config_error,
+        series=series,
+        peak=peak,
+        range=range,
+        ranges=list(RANGES),
+        log_unavailable=log_unavailable,
+        window=len(queries),
+        window_start=queries[0].timestamp if queries else "",
+        blocked_total=len(blocked),
+        top_domains=top([q for q in queries if not q.blocked_by], lambda q: q.name),
+        top_blocked=top(blocked, lambda q: q.name),
+        top_clients=top(queries, lambda q: q.client),
+        client_names=_client_names(settings),
+        client_macs=_client_macs(settings),
+    )
+
+
+def _query_context(
+    request: Request, settings: Settings, q: str, qtype: str, state: str
+) -> dict:
+    queries, unavailable = load_dns_queries(settings)
+    macs = _client_macs(settings)
+    matching = filter_queries(queries, q, qtype, state, macs)
+    return {
+        "queries": matching[:MAX_ROWS],
+        "total": len(matching),
+        "max_rows": MAX_ROWS,
+        "log_unavailable": unavailable,
+        "client_names": _client_names(settings),
+        "client_macs": macs,
+    }
+
+
+@router.get("/health")
+async def health(
+    request: Request,
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    return render(request, "dns/_health.html", user=user, findings=await check_dns(settings))
+
+
+@router.get("/queries")
+async def query_log(
+    request: Request,
+    q: str = "",
+    qtype: str = "",
+    state: str = "",
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    context = _query_context(request, settings, q, qtype, state)
+    return render(
+        request,
+        "dns/queries.html",
+        user=user,
+        q=q,
+        qtype=qtype,
+        state=state,
+        qtypes=list(QTYPES),
+        states=STATUSES,
+        log_enabled=_load(settings).log_queries,
+        **context,
+    )
+
+
+@router.get("/queries/table")
+async def query_table(
+    request: Request,
+    q: str = "",
+    qtype: str = "",
+    state: str = "",
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    return render(
+        request,
+        "dns/_queries_table.html",
+        user=user,
+        **_query_context(request, settings, q, qtype, state),
+    )
+
+
+@router.get("/client")
+async def client_activity(
+    request: Request,
+    ip: str,
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    """The DNS activity box on a device page: what this address asked for."""
+    queries, unavailable = load_dns_queries(settings)
+    mine = filter_queries(queries, ip)
+    mine = [q for q in mine if q.client == ip]
+    return render(
+        request,
+        "dns/_client_activity.html",
+        user=user,
+        ip=ip,
+        unavailable=unavailable,
+        total=len(mine),
+        blocked=sum(1 for q in mine if q.blocked_by),
+        recent=mine[:8],
+        top_names=top(mine, lambda q: q.name, 5),
+    )
+
+
+@router.get("/menu")
+async def context_menu(
+    request: Request,
+    name: str = "",
+    client: str = "",
+    by: str = "",
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    verdict = None
+    if name:
+        verdict = rules.evaluate(name, _load(settings).rules)
+    names = _client_names(settings)
+    leases = (
+        {lease.ip: lease for lease in load_current_leases(settings)} if client else {}
+    )
+    return render(
+        request,
+        "dns/_menu.html",
+        user=user,
+        name=name,
+        client=client,
+        verdict=verdict,
+        hostname=names.get(client),
+        lease=leases.get(client),
+        by=by,
+    )
+
+
+@router.post("/rules/quick")
+async def quick_rule(
+    request: Request,
+    action: str = Form(...),
+    domain: str = Form(...),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    if action not in ("block", "allow"):
+        raise HTTPException(status_code=400)
+    try:
+        name = rules.domain_name(domain)
+    except rules.RuleError as exc:
+        set_flash(request, str(exc), kind="error")
+        return RedirectResponse("/dns/queries", status_code=303)
+    config = _load(settings)
+    # One rule per name: a new block or allow replaces an older one.
+    kept = []
+    for line in config.rules:
+        try:
+            rule = rules.parse_rule(line)
+        except rules.RuleError:
+            kept.append(line)
+            continue
+        if rule is None or rule.domain != name or rule.kind not in ("block", "allow"):
+            kept.append(line)
+    config.rules = [*kept, f"{'@@' if action == 'allow' else ''}||{name}^"]
+    message = _("Rule added for {domain}. Configuration applied.", domain=name)
+    return _propose(
+        request,
+        session,
+        settings,
+        user,
+        config,
+        f"dns_{action}_domain",
+        name,
+        message,
+        "/dns/queries",
+    )
+
+
+@router.get("/rules")
+async def rules_page(
+    request: Request,
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    return render(
+        request,
+        "dns/rules.html",
+        user=user,
+        text="\n".join(config.rules),
+        block_mode=config.block_mode,
+        block_modes=list(BLOCK_MODES),
+        errors=[],
+        result=None,
+    )
+
+
+@router.post("/rules")
+async def rules_save(
+    request: Request,
+    text: str = Form(""),
+    block_mode: str = Form("nxdomain"),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    errors = []
+    for number, line in enumerate(text.splitlines(), 1):
+        try:
+            rules.parse_rule(line)
+        except rules.RuleError as exc:
+            errors.append((number, line.strip(), str(exc)))
+    if errors or block_mode not in BLOCK_MODES:
+        return render(
+            request,
+            "dns/rules.html",
+            status_code=422,
+            user=user,
+            text=text,
+            block_mode=block_mode,
+            block_modes=list(BLOCK_MODES),
+            errors=errors,
+            result=None,
+        )
+    config = _load(settings)
+    config.rules = lines
+    config.block_mode = block_mode
+    return _propose(
+        request,
+        session,
+        settings,
+        user,
+        config,
+        "dns_rules",
+        f"{len(lines)} lines",
+        _("Custom rules applied. Configuration applied."),
+        "/dns/rules",
+    )
+
+
+@router.post("/rules/test")
+async def rules_test(
+    request: Request,
+    domain: str = Form(""),
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    try:
+        name = rules.domain_name(domain)
+    except rules.RuleError as exc:
+        return render(
+            request,
+            "dns/_rule_test.html",
+            user=user,
+            error=str(exc),
+            name=domain,
+            verdict=None,
+            loaded=None,
+        )
+    verdict = rules.evaluate(name, _load(settings).rules)
+    loaded = None
+    if verdict.action in ("blocked", "allowed", "rewritten"):
+        try:
+            zones = await run_control(settings, "list_local_zones")
+            loaded = any(
+                line.split()[:1] == [f"{name}."]
+                or name.endswith("." + line.split()[0].rstrip("."))
+                for line in zones.splitlines()
+                if line.strip()
+            )
+        except UnboundControlError:
+            loaded = None
+    return render(
+        request,
+        "dns/_rule_test.html",
+        user=user,
+        error=None,
+        name=name,
+        verdict=verdict,
+        loaded=loaded,
+    )
+
+
+@router.get("/records")
+async def records_page(
+    request: Request,
+    name: str = "",
+    value: str = "",
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    return render(
+        request,
+        "dns/records.html",
+        user=user,
+        records=_load(settings).records,
+        types=("auto", *RECORD_TYPES),
+        prefill_name=name,
+        prefill_value=value,
+    )
+
+
+@router.post("/records")
+async def record_add(
+    request: Request,
+    name: str = Form(...),
+    type: str = Form("A"),
+    value: str = Form(...),
+    ttl: int = Form(300),
+    ptr: str | None = Form(None),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    name, value = name.strip().lower(), value.strip()
+    try:
+        wildcard = name.startswith("*.")
+        name = ("*." if wildcard else "") + rules.domain_name(name.removeprefix("*."))
+    except rules.RuleError as exc:
+        set_flash(request, str(exc), kind="error")
+        return RedirectResponse("/dns/records", status_code=303)
+    if type == "auto":
+        type = ("AAAA" if ":" in value else "A") if rules.is_ip(value) else "CNAME"
+    config.records = [
+        r for r in config.records if not (r.name == name and r.type == type)
+    ]
+    config.records.append(
+        Record(name, type, value, ttl, ptr is not None and type != "CNAME" and not wildcard)
+    )
+    return _propose(
+        request,
+        session,
+        settings,
+        user,
+        config,
+        "dns_record_add",
+        f"{name} {type} {value}",
+        _("DNS record saved. Configuration applied."),
+        "/dns/records",
+    )
+
+
+@router.post("/records/delete")
+async def record_delete(
+    request: Request,
+    name: str = Form(...),
+    type: str = Form(...),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    config.records = [
+        r for r in config.records if not (r.name == name and r.type == type)
+    ]
+    return _propose(
+        request,
+        session,
+        settings,
+        user,
+        config,
+        "dns_record_delete",
+        f"{name} {type}",
+        _("DNS record deleted. Configuration applied."),
+        "/dns/records",
+    )
+
+
+_SINCE_RE = re.compile(r"since (\d+)")
+
+
+def _when(epoch: float | None) -> str:
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(epoch)) if epoch else ""
+
+
+@router.get("/blocklists")
+async def blocklists_page(
+    request: Request,
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    blocklists = _load(settings).blocklists
+    state = lists.load_state(settings)
+    loaded: dict[str, str] = {}
+    try:
+        for line in (await run_control(settings, "list_auth_zones")).splitlines():
+            zone, _sep, zone_state = line.partition("\t")
+            loaded[zone.rstrip(".")] = zone_state.strip()
+    except UnboundControlError:
+        loaded = {}
+    known = bool(loaded) or not blocklists
+    rows = []
+    for b in blocklists:
+        zone_state = loaded.get(b.name, "")
+        in_unbound = known and bool(zone_state) and "no serial" not in zone_state
+        since = _SINCE_RE.search(zone_state)
+        info = state.lists.get(b.slug) if b.managed else None
+        rows.append(
+            {
+                "name": b.name,
+                "slug": b.slug,
+                "managed": b.managed,
+                "title": info.title if info else b.slug,
+                "url": info.url if info else b.url,
+                "rules": info.rules if info else None,
+                "exceptions": info.exceptions if info else 0,
+                "skipped": info.skipped if info else 0,
+                "updated": _when(info.updated if info else (int(since.group(1)) if since else 0)),
+                "checked": _when(info.checked) if info else "",
+                "message": info.message if info else "",
+                "loaded": in_unbound,
+                "enabled": b.enabled,
+                "state_known": known,
+            }
+        )
+    return render(
+        request,
+        "dns/blocklists.html",
+        user=user,
+        rows=rows,
+        schedule=state.schedule,
+        schedules=list(lists.SCHEDULES),
+    )
+
+
+def _blocklist_error(request: Request, message: str):
+    set_flash(request, message, kind="error")
+    return RedirectResponse("/dns/blocklists", status_code=303)
+
+
+@router.post("/blocklists")
+async def blocklist_add(
+    request: Request,
+    name: str = Form(...),
+    url: str = Form(...),
+    kind: str = Form("filter"),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    name = name.strip()
+    try:
+        url = lists.check_url(url)
+    except lists.ListError as exc:
+        return _blocklist_error(request, str(exc))
+    if kind == "rpz":
+        zone = name.lower().rstrip(".")
+        config.blocklists = [b for b in config.blocklists if b.name != zone]
+        config.blocklists.append(Blocklist(zone, url))
+    else:
+        if not name or len(name) > 60 or not name.isprintable():
+            return _blocklist_error(request, _("Give the list a name of up to 60 characters."))
+        state = lists.load_state(settings)
+        slug = lists.slugify(name, set(state.lists) | {b.slug for b in config.blocklists})
+        state.lists[slug] = lists.ListInfo(title=name, url=url)
+        lists.save_state(settings, state)
+        outcome = await lists.refresh(settings, slug, reload=False, force=True)
+        if outcome.status == "error":
+            state = lists.load_state(settings)
+            state.lists.pop(slug, None)
+            lists.save_state(settings, state)
+            log_action(session, request, user, "dns_blocklist_add_failed", f"{name} {url}: {outcome.message}", success=False)
+            return _blocklist_error(request, _("The list was not added: {error}", error=outcome.message))
+        config.blocklists.append(Blocklist(slug + ZONE_SUFFIX, "", managed=True))
+    return _propose(
+        request,
+        session,
+        settings,
+        user,
+        config,
+        "dns_blocklist_add",
+        f"{name} {url}",
+        _("Blocklist saved. Configuration applied."),
+        "/dns/blocklists",
+    )
+
+
+@router.post("/blocklists/edit")
+async def blocklist_edit(
+    request: Request,
+    name: str = Form(...),
+    title: str = Form(""),
+    url: str = Form(...),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    target = next((b for b in config.blocklists if b.name == name), None)
+    if target is None:
+        raise HTTPException(status_code=404)
+    try:
+        url = lists.check_url(url)
+    except lists.ListError as exc:
+        return _blocklist_error(request, str(exc))
+    if not target.managed:
+        target.url = url  # an RPZ zone Unbound fetches: the URL is part of its config
+        return _propose(
+            request, session, settings, user, config, "dns_blocklist_edit", f"{name} {url}",
+            _("Blocklist saved. Configuration applied."), "/dns/blocklists",
+        )
+    title = title.strip()
+    if not title or len(title) > 60 or not title.isprintable():
+        return _blocklist_error(request, _("Give the list a name of up to 60 characters."))
+    state = lists.load_state(settings)
+    info = state.lists.get(target.slug)
+    if info is None:
+        return _blocklist_error(request, _("Sandia has no record of this list; remove it and add it again."))
+    changed = info.url != url
+    info.title, info.url = title, url
+    lists.save_state(settings, state)
+    detail = f"{title} {url}"
+    if changed:
+        outcome = await lists.refresh(settings, target.slug, force=True)
+        detail += f": {outcome.message}"
+        log_action(session, request, user, "dns_blocklist_edit", detail, success=outcome.status != "error")
+        if outcome.status == "error":
+            set_flash(request, _("Saved, but the list could not be downloaded: {error}", error=outcome.message), kind="error")
+            return RedirectResponse("/dns/blocklists", status_code=303)
+    else:
+        log_action(session, request, user, "dns_blocklist_edit", detail)
+    set_flash(request, _("Blocklist saved."))
+    return RedirectResponse("/dns/blocklists", status_code=303)
+
+
+@router.post("/blocklists/refresh")
+async def blocklist_refresh(
+    request: Request,
+    name: str = Form(""),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    """Checks the source of one list (or all) and updates it if it changed."""
+    config = _load(settings)
+    chosen = [b for b in config.blocklists if b.enabled and (not name or b.name == name)]
+    updated = same = 0
+    problems: list[str] = []
+    for b in chosen:
+        if b.managed:
+            outcome = await lists.refresh(settings, b.slug)
+            if outcome.status == "updated":
+                updated += 1
+            elif outcome.status == "unchanged":
+                same += 1
+            else:
+                problems.append(f"{b.slug}: {outcome.message}")
+        else:
+            try:
+                await run_control(settings, "auth_zone_transfer", b.name)
+                updated += 1
+            except UnboundControlError as exc:
+                problems.append(f"{b.name}: {exc}")
+    lists.remove_unused(settings, {b.slug for b in config.blocklists if b.managed})
+    summary = _(
+        "Checked {total} list(s): {updated} updated, {same} already current, {failed} failed.",
+        total=len(chosen), updated=updated, same=same, failed=len(problems),
+    )
+    log_action(session, request, user, "dns_blocklist_refresh", summary + " " + "; ".join(problems), success=not problems)
+    set_flash(request, summary + (" " + "; ".join(problems) if problems else ""), kind="error" if problems else "success")
+    return RedirectResponse("/dns/blocklists", status_code=303)
+
+
+@router.post("/blocklists/schedule")
+async def blocklist_schedule(
+    request: Request,
+    schedule: str = Form(...),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    if schedule not in lists.SCHEDULES:
+        raise HTTPException(status_code=422)
+    state = lists.load_state(settings)
+    state.schedule = schedule
+    lists.save_state(settings, state)
+    log_action(session, request, user, "dns_blocklist_schedule", schedule)
+    set_flash(request, _("Update schedule saved."))
+    return RedirectResponse("/dns/blocklists", status_code=303)
+
+
+@router.post("/blocklists/toggle")
+async def blocklist_toggle(
+    request: Request,
+    name: str = Form(...),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    target = next((b for b in config.blocklists if b.name == name), None)
+    if target is None:
+        raise HTTPException(status_code=404)
+    target.enabled = not target.enabled
+    return _propose(
+        request, session, settings, user, config,
+        "dns_blocklist_enable" if target.enabled else "dns_blocklist_disable", name,
+        _("Blocklist enabled. Configuration applied.") if target.enabled else _("Blocklist disabled. Configuration applied."),
+        "/dns/blocklists",
+    )
+
+
+@router.post("/blocklists/delete")
+async def blocklist_delete(
+    request: Request,
+    name: str = Form(...),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    config.blocklists = [b for b in config.blocklists if b.name != name]
+    return _propose(
+        request,
+        session,
+        settings,
+        user,
+        config,
+        "dns_blocklist_delete",
+        name,
+        _("Blocklist removed. Configuration applied."),
+        "/dns/blocklists",
+    )
+
+
+def _lines(text: str) -> list[str]:
+    return [
+        line.strip() for line in text.replace(",", "\n").splitlines() if line.strip()
+    ]
+
+
+async def _form_upstreams(plain: str, encrypted: str, reachable_only: bool = False):
+    found = upstreams.parse_plain(plain) + await upstreams.parse_encrypted(encrypted, reachable_only)
+    if plain.strip() and encrypted.strip():
+        raise ValueError(
+            _("Use either plain or encrypted upstream resolvers, not both: Unbound forwards all queries one way.")
+        )
+    return found
+
+
+async def _form_options(request: Request) -> dict[str, list[str]]:
+    """The extra options from the form, keeping only those that differ from
+    Unbound's default."""
+    form = await request.form()
+    chosen: dict[str, list[str]] = {}
+    for option in OPTIONS:
+        field = f"opt__{option.key}"
+        if option.kind == "bool":
+            values = ["yes" if field in form else "no"]
+        elif option.kind in ("networks", "domains"):
+            values = _lines(str(form.get(field, "")))
+        else:
+            values = [str(form.get(field, "")).strip() or option.default]
+        if values == ([option.default] if option.default else []):
+            continue
+        validate_option(option, values)
+        if values:
+            chosen[option.key] = values
+    return chosen
+
+
+@router.post("/upstreams/check")
+async def upstreams_check(
+    request: Request,
+    upstreams_plain: str = Form(""),
+    upstreams_encrypted: str = Form(""),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+):
+    """Tests each upstream as typed in the form (nothing is saved)."""
+    try:
+        servers = await _form_upstreams(upstreams_plain, upstreams_encrypted)
+    except ValueError as exc:
+        return render(request, "dns/_upstream_check.html", user=user, results=[], error=str(exc))
+    results = await upstreams.check_upstreams(servers)
+    log_action(
+        session, request, user, "dns_upstream_check",
+        f"{sum(r.ok for r in results)} of {len(results)} answered",
+    )
+    return render(request, "dns/_upstream_check.html", user=user, results=results, error="")
+
+
+@router.post("/log/clear")
+async def log_clear(
+    request: Request,
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    clear_log(settings)
+    log_action(session, request, user, "dns_log_clear", "")
+    set_flash(request, _("Query log cleared."))
+    return RedirectResponse("/dns/queries", status_code=303)
+
+
+@router.post("/stats/reset")
+async def stats_reset(
+    request: Request,
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    """Resets Unbound's counters, deletes the history and hides the logged
+    queries the top lists are built from."""
+    try:
+        await run_control(settings, "stats")
+    except UnboundControlError as exc:
+        log_action(session, request, user, "dns_stats_reset_failed", str(exc), success=False)
+        set_flash(request, _("Reset failed: {error}", error=str(exc)), kind="error")
+        return RedirectResponse("/dns", status_code=303)
+    session.exec(delete(DnsStatSample))
+    session.commit()
+    clear_log(settings)
+    log_action(session, request, user, "dns_stats_reset", "")
+    set_flash(request, _("Statistics reset."))
+    return RedirectResponse("/dns", status_code=303)
+
+
+@router.post("/cert/generate")
+async def cert_generate(
+    request: Request,
+    names: str = Form(""),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    """A new self-signed ECDSA P-384 certificate and key. Unbound reads them
+    at start, so it is restarted when it is already serving with them."""
+    extra = tuple(upstreams.split_lines(names))
+    try:
+        for name in extra:
+            if not rules.is_ip(name):
+                rules.domain_name(name)
+        cert_path, _key_path = certs.generate_self_signed(settings, extra, force=True)
+    except (rules.RuleError, OSError) as exc:
+        set_flash(request, _("Certificate not created: {error}", error=str(exc)), kind="error")
+        return RedirectResponse("/dns/settings", status_code=303)
+    config = _load(settings)
+    in_use = (config.dot or config.doh) and config.tls_cert == str(cert_path)
+    result = await restart_service(settings, dns_target(settings)) if in_use else None
+    log_action(session, request, user, "dns_cert_generate", ", ".join(extra), success=result is None or result.ok)
+    if result is not None and not result.ok:
+        set_flash(request, _("Certificate created, but Unbound did not restart: {error}", error=result.stderr), kind="error")
+    else:
+        set_flash(
+            request,
+            _("New certificate created and Unbound restarted.") if in_use else _("New certificate created. It is used once DNS-over-TLS or DNS-over-HTTPS is enabled."),
+        )
+    return RedirectResponse("/dns/settings", status_code=303)
+
+
+@router.get("/settings")
+async def settings_page(
+    request: Request,
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    cert_path = (
+        Path(config.tls_cert) if config.tls_cert else certs.cert_paths(settings)[0]
+    )
+    target = dns_target(settings)
+    return render(
+        request,
+        "dns/settings.html",
+        user=user,
+        config=config,
+        listen_text="\n".join(config.listen),
+        access_text="\n".join(f"{subnet} {action}" for subnet, action in config.access),
+        plain_text="\n".join(u.address for u in config.upstreams if not u.tls_name),
+        encrypted_text="\n".join(
+            f"{u.address} {u.tls_name}" for u in config.upstreams if u.tls_name
+        ),
+        block_modes=list(BLOCK_MODES),
+        groups=GROUPS,
+        options=OPTIONS,
+        values={
+            o.key: config.options.get(o.key) or ([o.default] if o.default else [])
+            for o in OPTIONS
+        },
+        cert=certs.read_cert(cert_path),
+        cert_pem=certs.read_pem(cert_path),
+        key_pem=certs.read_pem(Path(config.tls_key) if config.tls_key else certs.cert_paths(settings)[1])
+        if user.role == "admin"
+        else "",
+        status=await service_status(settings, target),
+        enabled=await service_is_enabled(settings, target),
+        service_name=settings.unbound_service_name,
+    )
+
+
+@router.post("/settings")
+async def settings_save(
+    request: Request,
+    listen: str = Form(""),
+    access: str = Form(""),
+    upstreams_plain: str = Form(""),
+    upstreams_encrypted: str = Form(""),
+    cache_min_ttl: int = Form(0),
+    cache_max_ttl: int = Form(86400),
+    msg_cache_size: str = Form("4m"),
+    rrset_cache_size: str = Form("8m"),
+    prefetch: str | None = Form(None),
+    qname_minimisation: str | None = Form(None),
+    hide_identity: str | None = Form(None),
+    hide_version: str | None = Form(None),
+    log_queries: str | None = Form(None),
+    dot: str | None = Form(None),
+    doh: str | None = Form(None),
+    cert_file: UploadFile | None = None,
+    key_file: UploadFile | None = None,
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    try:
+        config.listen = _lines(listen)
+        access_rows = []
+        for line in _lines(access):
+            subnet, _sep, action = line.partition(" ")
+            access_rows.append((subnet, action.strip() or "allow"))
+        config.access = access_rows
+        config.upstreams = await _form_upstreams(upstreams_plain, upstreams_encrypted, True)
+        config.options = await _form_options(request)
+    except ValueError as exc:
+        set_flash(request, str(exc), kind="error")
+        return RedirectResponse("/dns/settings", status_code=303)
+    config.cache_min_ttl, config.cache_max_ttl = cache_min_ttl, cache_max_ttl
+    config.msg_cache_size, config.rrset_cache_size = (
+        msg_cache_size.strip(),
+        rrset_cache_size.strip(),
+    )
+    config.prefetch, config.qname_minimisation = (
+        prefetch is not None,
+        qname_minimisation is not None,
+    )
+    config.hide_identity, config.hide_version = (
+        hide_identity is not None,
+        hide_version is not None,
+    )
+    config.log_queries = log_queries is not None
+    config.dot, config.doh = dot is not None, doh is not None
+    try:
+        if cert_file and key_file and cert_file.filename and key_file.filename:
+            cert_path, key_path = certs.install_uploaded(
+                settings, await cert_file.read(), await key_file.read()
+            )
+            config.tls_cert, config.tls_key = str(cert_path), str(key_path)
+        elif (config.dot or config.doh) and not (config.tls_cert and config.tls_key):
+            cert_path, key_path = certs.generate_self_signed(settings)
+            config.tls_cert, config.tls_key = str(cert_path), str(key_path)
+    except (certs.CertError, OSError) as exc:
+        set_flash(request, str(exc), kind="error")
+        return RedirectResponse("/dns/settings", status_code=303)
+    return _propose(
+        request,
+        session,
+        settings,
+        user,
+        config,
+        "dns_settings",
+        "DNS settings",
+        _("DNS settings applied. Configuration applied."),
+        "/dns/settings",
+    )
+
+
+@router.post("/flush")
+async def flush(
+    request: Request,
+    domain: str = Form(""),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    try:
+        name = rules.domain_name(domain) if domain.strip() else "."
+        await run_control(settings, "flush_zone", name)
+    except (rules.RuleError, UnboundControlError) as exc:
+        log_action(session, request, user, "dns_flush_failed", str(exc), success=False)
+        set_flash(request, _("Flush failed: {error}", error=str(exc)), kind="error")
+    else:
+        log_action(session, request, user, "dns_flush", name)
+        set_flash(
+            request,
+            _(
+                "Cache flushed for {name}.",
+                name=_("all names") if name == "." else name,
+            ),
+        )
+    return RedirectResponse("/dns", status_code=303)
+
+
+@router.post("/lookup")
+async def lookup(
+    request: Request,
+    name: str = Form(...),
+    qtype: str = Form("A"),
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    # Ask the first plain loopback listener, else the first listen address.
+    address = next(
+        (a for a in config.listen if a in ("127.0.0.1", "::1")),
+        config.listen[0] if config.listen else "127.0.0.1",
+    )
+    if address in ("0.0.0.0", "::"):
+        address = "127.0.0.1" if address == "0.0.0.0" else "::1"
+    result, error = None, None
+    try:
+        result = await probe(
+            address.partition("@")[0],
+            name.strip(),
+            qtype if qtype in QTYPES else "A",
+            int(address.partition("@")[2] or 53),
+        )
+    except (ProbeError, UnicodeError, KeyError) as exc:
+        error = str(exc)
+    return render(
+        request,
+        "dns/_lookup.html",
+        user=user,
+        result=result,
+        error=error,
+        name=name.strip(),
+        qtype=qtype,
+        server=address,
+    )
+
+
+@router.post("/service/{action}")
+async def service_action(
+    action: str,
+    request: Request,
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    if action not in ("restart", "enable", "disable"):
+        raise HTTPException(status_code=404)
+    if action != "restart" and user.role != "admin":
+        raise HTTPException(status_code=403, detail=_("Insufficient permissions."))
+    target = dns_target(settings)
+    run = {
+        "restart": restart_service,
+        "enable": enable_service,
+        "disable": disable_service,
+    }[action]
+    result = await run(settings, target)
+    log_action(
+        session,
+        request,
+        user,
+        f"dns_service_{action}",
+        result.stdout or result.stderr,
+        success=result.ok,
+    )
+    done = {
+        "restart": _("Unbound restarted."),
+        "enable": _("Unbound enabled at boot."),
+        "disable": _("Unbound disabled at boot."),
+    }[action]
+    set_flash(
+        request,
+        done
+        if result.ok
+        else _("{action} failed: {error}", action=action, error=result.stderr),
+        kind="success" if result.ok else "error",
+    )
+    return RedirectResponse("/dns/settings", status_code=303)
+
+
+@router.get("/raw")
+async def raw_page(
+    request: Request,
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    return render(
+        request,
+        "raw_config.html",
+        user=user,
+        text=_live_text(settings),
+        raw_base="/dns/raw",
+        raw_kind="dns",
+    )
+
+
+@router.post("/raw/validate")
+async def raw_validate(
+    request: Request,
+    text: str = Form(...),
+    user: User = Depends(require_role("operator")),
+    settings: Settings = Depends(get_settings),
+):
+    result = await validate_text(settings, text, dns_target(settings))
+    return render(
+        request,
+        "raw_config/_validate_result.html",
+        user=user,
+        ok=result.ok,
+        output=(result.stderr or result.stdout).strip(),
+    )
+
+
+@router.post("/raw/diff")
+async def raw_diff(
+    request: Request,
+    text: str = Form(...),
+    user: User = Depends(require_role("operator")),
+    settings: Settings = Depends(get_settings),
+):
+    return render(
+        request,
+        "raw_config/_diff_result.html",
+        user=user,
+        lines=unified_diff_lines(_live_text(settings), text, "zz-sandia.conf"),
+    )
+
+
+@router.post("/raw/apply")
+async def raw_apply(
+    request: Request,
+    text: str = Form(...),
+    user: User = Depends(require_role("operator")),
+    settings: Settings = Depends(get_settings),
+):
+    return propose_change(
+        request,
+        settings,
+        user,
+        text,
+        "dns_raw_config_apply",
+        "applied raw DNS config edit",
+        _("Configuration applied. {service} restarted.", service="Unbound"),
+        "/dns/raw",
+        target="dns",
+    )

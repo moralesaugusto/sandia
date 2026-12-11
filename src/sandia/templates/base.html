@@ -70,6 +70,8 @@
 <svg xmlns="http://www.w3.org/2000/svg" class="{{ css }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6.5h16M4 12h16M4 17.5h10"/></svg>
 {% elif name == "settings" %}
 <svg xmlns="http://www.w3.org/2000/svg" class="{{ css }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 13.5a7.6 7.6 0 0 0 0-3l1.9-1.5-2-3.4-2.3.7a7.7 7.7 0 0 0-2.6-1.5L14 2h-4l-.4 2.3a7.7 7.7 0 0 0-2.6 1.5l-2.3-.7-2 3.4L4.6 10a7.6 7.6 0 0 0 0 3l-1.9 1.5 2 3.4 2.3-.7c.75.65 1.63 1.16 2.6 1.5L10 22h4l.4-2.3c.97-.34 1.85-.85 2.6-1.5l2.3.7 2-3.4z"/></svg>
+{% elif name == "globe" %}
+<svg xmlns="http://www.w3.org/2000/svg" class="{{ css }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.7 3.9 5.7 3.9 9s-1.3 6.3-3.9 9c-2.6-2.7-3.9-5.7-3.9-9S9.4 5.7 12 3z"/></svg>
 {% elif name == "raw" %}
 <svg xmlns="http://www.w3.org/2000/svg" class="{{ css }}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M8.5 8 4 12l4.5 4M15.5 8l4.5 4-4.5 4M13 5l-2 14"/></svg>
 {% elif name == "service" %}
@@ -236,6 +238,12 @@
         </a>
         {% endfor %}
         {{ nav_group(
+          _('DNS'), 'globe',
+          ['/dns', '/dns/queries', '/dns/rules', '/dns/blocklists', '/dns/records', '/dns/settings', '/dns/raw'],
+          [('/dns', _('Overview')), ('/dns/queries', _('Query Log')), ('/dns/rules', _('Rules')), ('/dns/blocklists', _('Blocklists')), ('/dns/records', _('Rewrites')), ('/dns/settings', _('Settings'))],
+          request.url.path
+        ) }}
+        {{ nav_group(
           _('Advanced Settings'), 'settings',
           ['/settings', '/config/raw', '/service', '/backups', '/settings/ai'],
           [('/settings', _('General')), ('/config/raw', _('Raw Config')), ('/service', _('Service')), ('/backups', _('Backups')), ('/settings/ai', _('AI Settings'))],
@@ -281,15 +289,19 @@
     <main class="flex-1 min-w-0 p-8">
       {# Its own row, so it never overlaps a page header's right-hand buttons. #}
       <div class="flex justify-end -mt-4 mb-2">{{ lang_toggle(lang, request.url.path) }}</div>
-      {% if rollback %}
+      {% for rollback in rollbacks or [] %}
       <div class="flex flex-wrap items-center gap-3 rounded-lg border border-amber-900 bg-amber-950/60 px-4 py-2.5 mb-4 text-sm text-amber-200" role="status">
         {{ icon('warning', 'w-4 h-4 shrink-0') }}
         <span class="flex-1">{{ _("A configuration change was applied by {user} ({action}). You can roll it back for {minutes} more minute(s).", user=rollback.username, action=rollback.action, minutes=rollback.minutes_left) }}</span>
-        <form method="post" action="/config/rollback/keep">{{ csrf_input() }}<input type="hidden" name="next_url" value="{{ request.url.path }}">
+        <form method="post" action="/config/rollback/keep">{{ csrf_input() }}<input type="hidden" name="next_url" value="{{ request.url.path }}"><input type="hidden" name="target" value="{{ rollback.target }}">
           <button type="submit" class="rounded-md bg-slate-800 hover:bg-slate-700 text-slate-100 px-3 py-1">{{ _("Keep") }}</button></form>
-        <form method="post" action="/config/rollback" onsubmit="return confirm({{ _('Restore the configuration from before this change and reload the DHCP server?') | tojson | forceescape }})">{{ csrf_input() }}<input type="hidden" name="next_url" value="{{ request.url.path }}">
+        <form method="post" action="/config/rollback" onsubmit="return confirm({{ (_('Restore the configuration from before this change and reload the DNS server?') if rollback.target == 'dns' else _('Restore the configuration from before this change and reload the DHCP server?')) | tojson | forceescape }})">{{ csrf_input() }}<input type="hidden" name="next_url" value="{{ request.url.path }}"><input type="hidden" name="target" value="{{ rollback.target }}">
           <button type="submit" class="rounded-md bg-red-900 hover:bg-red-800 text-red-100 px-3 py-1">{{ _("Roll back") }}</button></form>
       </div>
+      {% endfor %}
+      {% set segment = request.url.path.split('/')[1] %}
+      {% if not dhcp_enabled and (segment in ('', 'devices', 'subnets', 'reservations', 'leases', 'interfaces', 'config', 'service', 'diagnostics') or (segment == 'settings' and request.url.path != '/settings/ai')) %}
+      <div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("The Kea DHCP server is not installed on this machine, so the DHCP pages are empty. Install it with: ./install.sh --with kea (see Install in the README), then reload this page.") }}</div>
       {% endif %}
       {% block content %}{% endblock %}
     </main>

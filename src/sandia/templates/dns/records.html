@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ _("DNS Rewrites") }} - Sandia{% endblock %}
+{% block content %}
+<div class="mb-6">
+  <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('globe', 'w-5 h-5 text-slate-500') }} {{ _("DNS Rewrites") }}</h1>
+  <p class="text-sm text-slate-500 mt-1">{{ _("Names Unbound answers itself instead of asking an upstream: hosts on your own network, or a domain pointed elsewhere. Start the name with *. to cover the domain and everything below it (for example *.example.lan).") }}</p>
+</div>
+{% if user.role in ('admin', 'operator') %}
+<form method="post" action="/dns/records" class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-4 flex flex-wrap items-end gap-3">{{ csrf_input() }}
+  <div><label class="block text-xs text-slate-400 mb-1">{{ _("Name") }}</label><input name="name" required value="{{ prefill_name }}" placeholder="nas.lan or *.example.lan" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm w-56"></div>
+  <div><label class="block text-xs text-slate-400 mb-1">{{ _("Type") }}</label><select name="type" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm">{% for t in types %}<option value="{{ t }}">{{ _("Automatic (address or CNAME)") if t == "auto" else t }}</option>{% endfor %}</select></div>
+  <div><label class="block text-xs text-slate-400 mb-1">{{ _("Value") }}</label><input name="value" required value="{{ prefill_value }}" placeholder="192.168.1.50, 2001:db8::1 or host.example.lan" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm w-56"></div>
+  <div><label class="block text-xs text-slate-400 mb-1">TTL</label><input name="ttl" type="number" value="300" min="0" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm w-24"></div>
+  <label class="flex items-center gap-2 text-sm pb-2"><input type="checkbox" name="ptr" checked class="rounded bg-slate-800 border-slate-700"> {{ _("Reverse record") }}</label>
+  <button class="flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('check', 'w-4 h-4') }} {{ _("Save") }}</button>
+</form>
+{% endif %}
+<div class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800">
+  {% for r in records %}
+  <div class="px-4 py-3 flex items-center justify-between gap-3 text-sm">
+    <span class="font-mono">{{ r.name }}</span><span class="text-slate-500">{{ r.type }}</span><span class="font-mono flex-1">{{ r.value }}</span><span class="text-slate-500">{{ r.ttl }}s{% if r.ptr %}, {{ _("reverse") }}{% endif %}</span>
+    {% if user.role in ('admin', 'operator') %}
+    <form method="post" action="/dns/records/delete" onsubmit="return confirm({{ _('Delete this record?') | tojson | forceescape }});">{{ csrf_input() }}<input type="hidden" name="name" value="{{ r.name }}"><input type="hidden" name="type" value="{{ r.type }}">
+      <button class="text-red-400 hover:underline">{{ _("Delete") }}</button></form>
+    {% endif %}
+  </div>
+  {% else %}
+  <div class="flex items-center gap-3 px-4 py-6 text-sm text-slate-500">{{ icon('inbox', 'w-5 h-5 text-slate-600') }} {{ _("No rewrites.") }}</div>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -14,7 +14,7 @@
   {% if impact %}
   {% set rc = risk_colors[impact.risk] %}
   <span class="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wide bg-{{ rc }}-950 text-{{ rc }}-400 border border-{{ rc }}-900">{{ risk_labels[impact.risk] }}</span>
-  {% else %}
+  {% elif not dns_impact %}
   <span class="shrink-0 px-3 py-1.5 rounded-full text-xs font-semibold uppercase tracking-wide bg-slate-900 text-slate-400 border border-slate-800">{{ _("Risk unknown") }}</span>
   {% endif %}
 </div>
@@ -27,6 +27,26 @@
 
 {% if parse_error %}
 <div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("The impact can't be computed because the new configuration can't be read: {error}", error=parse_error) }}</div>
+{% endif %}
+
+{% if dns_impact %}
+{% if dns_impact.exposes_resolver %}
+<div class="rounded-md px-3 py-2 mb-4 text-sm bg-red-950 text-red-300 border border-red-900">{{ _("This change allows queries from any address. An open resolver can be abused in DNS amplification attacks.") }}</div>
+{% endif %}
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-4">
+  <h2 class="font-semibold mb-2">{{ _("What changes") }}</h2>
+  {% if dns_impact.unchanged and dns_impact.file_changes %}
+  <p class="text-sm text-slate-400">{{ _("No setting changes; Sandia rewrites the file with the settings it generates (see the diff).") }}</p>
+  {% elif dns_impact.unchanged %}
+  <p class="text-sm text-slate-400">{{ _("The managed DNS configuration is identical to the live one.") }}</p>
+  {% endif %}
+  <div class="font-mono text-xs text-slate-400 space-y-0.5">
+    {% for name, before, after in dns_impact.changes %}<div>{{ name }}: {{ before }} &rarr; {{ after }}</div>{% endfor %}
+    {% for noun, items in dns_impact.added.items() %}{% for item in items %}<div class="text-emerald-400">+ {{ noun }}: {{ item }}</div>{% endfor %}{% endfor %}
+    {% for noun, items in dns_impact.removed.items() %}{% for item in items %}<div class="text-red-400">- {{ noun }}: {{ item }}</div>{% endfor %}{% endfor %}
+  </div>
+  <p class="text-sm text-slate-300 mt-3">{% if dns_impact.restart %}{{ _("Unbound will be restarted, which empties its cache and drops connections briefly.") }}{% else %}{{ _("Unbound will reload the configuration and keep its cache.") }}{% endif %}</p>
+</div>
 {% endif %}
 
 {% if impact %}

@@ -297,3 +297,29 @@ async def test_backup_never_follows_a_planted_symlink(settings, monkeypatch, tmp
     assert (result.ok, result.stage) == (False, "apply")
     assert victim.read_text() == "untouched\n"
     assert settings.dhcpd_conf_path.read_text() == "old config\n"
+
+
+async def test_a_service_still_loading_is_waited_for_not_failed(settings, monkeypatch):
+    states = iter(["reloading", "reloading", "activating", "active"])
+
+    async def fake_status(settings, target=None):
+        return next(states)
+
+    async def no_sleep(seconds):
+        return None
+
+    monkeypatch.setattr(apply_module, "service_status", fake_status)
+    monkeypatch.setattr(apply_module.asyncio, "sleep", no_sleep)
+    assert await apply_module._settled_status(settings, apply_module.dhcp_target(settings)) == "active"
+
+
+async def test_a_service_that_never_finishes_loading_is_reported(settings, monkeypatch):
+    async def fake_status(settings, target=None):
+        return "reloading"
+
+    async def no_sleep(seconds):
+        return None
+
+    monkeypatch.setattr(apply_module, "service_status", fake_status)
+    monkeypatch.setattr(apply_module.asyncio, "sleep", no_sleep)
+    assert await apply_module._settled_status(settings, apply_module.dhcp_target(settings)) == "reloading"

@@ -130,6 +130,12 @@
   {% endif %}
 </div>
 
+{% if dns_enabled and device.current_ip %}
+<div id="dns-activity" class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-4" hx-get="/dns/client?ip={{ device.current_ip | urlencode }}" hx-trigger="load" hx-swap="innerHTML">
+  <div class="text-sm text-slate-500">{{ _("Loading DNS activity...") }}</div>
+</div>
+{% endif %}
+
 <div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-4">
   {% set dc = diag_colors[diagnosis.status.value] %}
   <div class="flex items-center justify-between mb-3">

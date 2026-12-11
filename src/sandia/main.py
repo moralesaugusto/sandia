@@ -1,7 +1,9 @@
 import argparse
+import asyncio
 import os
 import secrets
 import ssl
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
@@ -16,7 +18,9 @@ from .csrf import csrf_input, template_csrf_token, verify_csrf
 from .db import create_db_engine
 from .dhcpd.apply import dir_problem
 from .dhcpd.backend import get_backend
-from .dummy_data import seed_dummy_data
+from .dns.lists import refresh_forever
+from .dns.stats import sample_forever
+from .dummy_data import seed_dummy_data, seed_dummy_dns
 from .errors import register_exception_handlers
 from .http_redirect import start_redirect_server
 from .i18n import LanguageMiddleware, template_gettext
@@ -31,6 +35,7 @@ from .routers import (
     dashboard,
     devices,
     diagnostics,
+    dns,
     global_settings,
     interfaces,
     leases_router,
@@ -90,11 +95,29 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     if settings.dummy_data:
         seed_dummy_data(settings)
 
-    app = FastAPI(title="Sandia", version=__version__, dependencies=[Depends(verify_csrf)])
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        # Unbound keeps only running totals; this builds the history graph.
+        # The same task list runs the scheduled blocklist updates.
+        background = (
+            [
+                asyncio.create_task(sample_forever(settings, app.state.engine)),
+                asyncio.create_task(refresh_forever(settings)),
+            ]
+            if settings.dns_enabled and not settings.dummy_data
+            else []
+        )
+        yield
+        for task in background:
+            task.cancel()
+
+    app = FastAPI(title="Sandia", version=__version__, dependencies=[Depends(verify_csrf)], lifespan=lifespan)
     register_exception_handlers(app)
     app.state.settings = settings
     app.state.engine = create_db_engine(settings)
     configure_vendors(settings.data_dir)
+    if settings.dummy_data and settings.dns_enabled:
+        seed_dummy_dns(settings, app.state.engine)
     app.state.templates = Jinja2Templates(directory=BASE_DIR / "templates")
     app.state.templates.env.globals["app_version"] = __version__
     app.state.templates.env.globals["utilization_color"] = utilization_color
@@ -136,6 +159,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(interfaces.router)
     app.include_router(diagnostics.router)
     app.include_router(ai.router)
+    app.include_router(dns.router)
 
     return app
 

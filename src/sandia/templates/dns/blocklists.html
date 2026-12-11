@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}{{ _("DNS Blocklists") }} - Sandia{% endblock %}
+{% block content %}
+{% set input = "rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" %}
+{% set can_edit = user.role in ('admin', 'operator') %}
+<div class="mb-6">
+  <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('block', 'w-5 h-5 text-slate-500') }} {{ _("DNS Blocklists") }}</h1>
+  <p class="text-sm text-slate-500 mt-1">{{ _("Add AdGuard filter lists or hosts files by address, for example the lists in the AdGuard hostlists registry. Sandia downloads and converts them, and Unbound blocks the names. Supported rules: ||domain^ (the name and its subdomains), @@||domain^ exceptions, and hosts lines. Anything else in a list is skipped and counted.") }}</p>
+</div>
+{% if can_edit %}
+<form method="post" action="/dns/blocklists" class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-4 space-y-3" x-data>{{ csrf_input() }}
+  <h2 class="font-semibold text-sm">{{ _("Add a blocklist") }}</h2>
+  <div class="flex flex-wrap items-end gap-3">
+    <div><label class="block text-xs text-slate-400 mb-1">{{ _("Name") }}</label><input name="name" required maxlength="60" placeholder="AdGuard DNS filter" class="{{ input }} w-56"></div>
+    <div class="flex-1 min-w-64"><label class="block text-xs text-slate-400 mb-1">URL</label><input name="url" type="url" required placeholder="https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt" class="w-full {{ input }}"></div>
+    <div><label class="block text-xs text-slate-400 mb-1">{{ _("Format") }}</label>
+      <select name="kind" class="{{ input }}"><option value="filter">{{ _("AdGuard or hosts list") }}</option><option value="rpz">{{ _("RPZ zone (name is the zone's domain)") }}</option></select></div>
+    <button class="flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('check', 'w-4 h-4') }} {{ _("Add") }}</button>
+  </div>
+</form>
+<div class="flex flex-wrap items-center gap-4 mb-4">
+  <form method="post" action="/dns/blocklists/refresh">{{ csrf_input() }}
+    <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-3 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Check all for updates") }}</button></form>
+  <form method="post" action="/dns/blocklists/schedule" class="flex items-center gap-2 text-sm">{{ csrf_input() }}
+    <label class="text-slate-400">{{ _("Update automatically") }}</label>
+    <select name="schedule" class="{{ input }}" onchange="this.form.submit()">
+      {% for s in schedules %}<option value="{{ s }}" {% if s == schedule %}selected{% endif %}>{{ {'off': _('Never'), '6h': _('Every 6 hours'), '12h': _('Every 12 hours'), 'daily': _('Daily'), 'weekly': _('Weekly')}[s] }}</option>{% endfor %}
+    </select>
+    <noscript><button class="bg-slate-700 text-slate-100 rounded-lg px-3 py-2">{{ _("Save") }}</button></noscript>
+  </form>
+</div>
+{% endif %}
+<div class="overflow-x-auto rounded-xl border border-slate-800">
+<table class="w-full text-sm bg-slate-900">
+  <thead class="bg-slate-800/70 text-slate-400 text-xs uppercase"><tr>
+    <th class="text-left px-4 py-2">{{ _("Name") }}</th>
+    <th class="text-left px-4 py-2">URL</th>
+    <th class="text-right px-4 py-2">{{ _("Rules") }}</th>
+    <th class="text-left px-4 py-2 whitespace-nowrap">{{ _("Last updated") }}</th>
+    <th class="text-left px-4 py-2">{{ _("Status") }}</th>
+    {% if can_edit %}<th class="px-4 py-2"></th>{% endif %}
+  </tr></thead>
+  <tbody class="divide-y divide-slate-800">
+    {% for b in rows %}
+    <tr class="align-top {% if not b.enabled %}opacity-60{% endif %}">
+      <td class="px-4 py-2"><div class="font-medium">{{ b.title }}</div><div class="text-xs text-slate-500">{{ _("AdGuard or hosts list") if b.managed else _("RPZ zone") }}{% if not b.managed %}: <span class="font-mono">{{ b.name }}</span>{% endif %}</div></td>
+      <td class="px-4 py-2 font-mono text-xs text-slate-400 break-all max-w-xs">{{ b.url }}</td>
+      <td class="px-4 py-2 text-right tabular-nums">{% if b.rules is not none %}{{ "{:,}".format(b.rules) }}{% if b.exceptions %}<div class="text-xs text-slate-500">{{ _("{n} exceptions", n=b.exceptions) }}</div>{% endif %}{% if b.skipped %}<div class="text-xs text-slate-500">{{ _("{n} lines skipped", n=b.skipped) }}</div>{% endif %}{% else %}-{% endif %}</td>
+      <td class="px-4 py-2 whitespace-nowrap text-slate-400">{{ b.updated or "-" }}{% if b.checked %}<div class="text-xs text-slate-500">{{ _("checked {when}", when=b.checked) }}</div>{% endif %}</td>
+      <td class="px-4 py-2">
+        {% if not b.enabled %}<span class="px-2 py-0.5 rounded-full text-xs bg-slate-800 text-slate-400">{{ _("Disabled") }}</span>
+        {% elif b.message %}<span class="px-2 py-0.5 rounded-full text-xs bg-red-950 text-red-400" title="{{ b.message }}">{{ _("Last update failed") }}</span><div class="text-xs text-red-300 mt-1 max-w-xs break-words">{{ b.message }}</div>
+        {% elif b.state_known and b.loaded %}<span class="px-2 py-0.5 rounded-full text-xs bg-emerald-950 text-emerald-400">{{ _("Active") }}</span>
+        {% elif b.state_known %}<span class="px-2 py-0.5 rounded-full text-xs bg-amber-950 text-amber-400">{{ _("Not loaded by Unbound yet") }}</span>
+        {% else %}<span class="px-2 py-0.5 rounded-full text-xs bg-slate-800 text-slate-400">{{ _("Unknown (Unbound not reachable)") }}</span>{% endif %}
+      </td>
+      {% if can_edit %}
+      <td class="px-4 py-2 whitespace-nowrap text-right">
+        <div class="flex items-center justify-end gap-3">
+          {% if b.enabled %}<form method="post" action="/dns/blocklists/refresh">{{ csrf_input() }}<input type="hidden" name="name" value="{{ b.name }}"><button class="text-emerald-400 hover:underline">{{ _("Check for updates") }}</button></form>{% endif %}
+          <form method="post" action="/dns/blocklists/toggle">{{ csrf_input() }}<input type="hidden" name="name" value="{{ b.name }}"><button class="text-slate-300 hover:underline">{{ _("Disable") if b.enabled else _("Enable") }}</button></form>
+          <button type="button" class="text-slate-300 hover:underline" onclick="document.getElementById('edit-{{ b.slug }}').classList.toggle('hidden')">{{ _("Edit") }}</button>
+          <form method="post" action="/dns/blocklists/delete" onsubmit="return confirm({{ _('Remove this blocklist?') | tojson | forceescape }});">{{ csrf_input() }}<input type="hidden" name="name" value="{{ b.name }}"><button class="text-red-400 hover:underline">{{ _("Remove") }}</button></form>
+        </div>
+      </td>
+      {% endif %}
+    </tr>
+    {% if can_edit %}
+    <tr id="edit-{{ b.slug }}" class="hidden bg-slate-950/40"><td colspan="6" class="px-4 py-3">
+      <form method="post" action="/dns/blocklists/edit" class="flex flex-wrap items-end gap-3">{{ csrf_input() }}<input type="hidden" name="name" value="{{ b.name }}">
+        {% if b.managed %}<div><label class="block text-xs text-slate-400 mb-1">{{ _("Name") }}</label><input name="title" required maxlength="60" value="{{ b.title }}" class="{{ input }} w-56"></div>{% endif %}
+        <div class="flex-1 min-w-64"><label class="block text-xs text-slate-400 mb-1">URL</label><input name="url" type="url" required value="{{ b.url }}" class="w-full {{ input }}"></div>
+        <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('check', 'w-4 h-4') }} {{ _("Save") }}</button>
+      </form>
+    </td></tr>
+    {% endif %}
+    {% else %}
+    <tr><td colspan="6" class="px-4 py-6 text-center text-slate-500"><span class="inline-flex items-center gap-2">{{ icon('inbox', 'w-5 h-5 text-slate-600') }} {{ _("No blocklists.") }}</span></td></tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="text-xs text-slate-500 mt-3">{{ _("Allow rules written on the Rules page do not override a blocklist; use an @@|| exception in the list itself, or remove the list.") }}</p>
+{% endblock %}

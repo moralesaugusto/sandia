@@ -4,8 +4,9 @@
 <h1 class="text-xl font-semibold mb-2">{{ _("Backups") }}</h1>
 <p class="text-sm text-slate-500 mb-6">{{ _("A timestamped copy of the DHCP configuration file is taken automatically before every applied change.") }}</p>
 
+{% macro backup_list(names) %}
 <div class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800">
-  {% for name in backups %}
+  {% for name in names %}
   <div class="px-4 py-3 flex items-center justify-between">
     <span class="flex items-center gap-2.5 font-mono text-sm">{{ icon('backups', 'w-4 h-4 text-slate-600') }} {{ name }}</span>
     {% if user.role in ('admin', 'operator') %}
@@ -18,4 +19,11 @@
   <div class="flex items-center gap-3 px-4 py-6 text-sm text-slate-500">{{ icon('inbox', 'w-5 h-5 text-slate-600') }} {{ _("No backups yet.") }}</div>
   {% endfor %}
 </div>
+{% endmacro %}
+{% if dns_enabled %}<h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-3">{{ _("DHCP configuration") }}</h2>{% endif %}
+{{ backup_list(backups) }}
+{% if dns_enabled %}
+<h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-3 mt-8">{{ _("DNS configuration") }}</h2>
+{{ backup_list(dns_backups) }}
+{% endif %}
 {% endblock %}

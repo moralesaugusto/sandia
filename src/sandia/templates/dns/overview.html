@@ -1,0 +1,128 @@
+{% extends "base.html" %}
+{% block title %}{{ _("DNS") }} - Sandia{% endblock %}
+{% block content %}
+{% macro tile(label, value, hint="") %}
+<div class="bg-slate-900 border border-slate-800 rounded-xl px-4 py-3">
+  <div class="text-xs uppercase tracking-wide text-slate-500">{{ label }}</div>
+  <div class="text-2xl font-semibold mt-1">{{ value }}</div>
+  {% if hint %}<div class="text-xs text-slate-500 mt-0.5">{{ hint }}</div>{% endif %}
+</div>
+{% endmacro %}
+{% macro toplist(title, rows, kind, empty) %}
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+  <h2 class="font-semibold text-sm mb-2">{{ title }}</h2>
+  <table class="w-full text-sm"><tbody class="divide-y divide-slate-800">
+    {% for value, count in rows %}
+    <tr class="cursor-context-menu hover:bg-slate-800/60" oncontextmenu="openContextMenu(event, '/dns/menu?{{ 'client' if kind == 'client' else 'name' }}={{ value | urlencode }}')">
+      <td class="py-1.5 pr-2 font-mono truncate max-w-[16rem]"><a href="/dns/queries?q={{ value | urlencode }}" class="hover:text-emerald-400">{{ value }}</a>{% if kind == 'client' and client_names.get(value) %} <span class="text-slate-500 font-sans">{{ client_names[value] }}</span>{% endif %}</td>
+      <td class="py-1.5 text-right text-slate-400">{{ count }}</td>
+    </tr>
+    {% else %}
+    <tr><td class="py-3 text-slate-500">{{ empty }}</td></tr>
+    {% endfor %}
+  </tbody></table>
+</div>
+{% endmacro %}
+
+<div class="flex items-start justify-between gap-4 mb-6">
+  <div>
+    <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('globe', 'w-5 h-5 text-slate-500') }} {{ _("DNS") }}
+      <span class="px-2 py-0.5 rounded-full text-xs {% if status == 'active' %}bg-emerald-950 text-emerald-400{% else %}bg-red-950 text-red-400{% endif %}">{{ status }}</span>
+    </h1>
+    <p class="text-sm text-slate-500">{{ _("Unbound resolver: statistics from the control socket, query activity from its log.") }}</p>
+  </div>
+  {% if user.role in ('admin', 'operator') %}
+  <div class="flex gap-2">
+  <form method="post" action="/dns/stats/reset" onsubmit="return confirm({{ _('Reset the counters, the history graph and the top lists? The log itself is kept by the system.') | tojson | forceescape }});">{{ csrf_input() }}
+    <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-3 py-2">{{ icon('trash', 'w-4 h-4') }} {{ _("Reset statistics") }}</button>
+  </form>
+  <form method="post" action="/dns/flush" class="flex gap-2" onsubmit="return confirm({{ _('Flush the whole resolver cache?') | tojson | forceescape }});">{{ csrf_input() }}
+    <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-3 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Flush cache") }}</button>
+  </form>
+  </div>
+  {% endif %}
+</div>
+
+<div id="dns-health" class="mb-4" hx-get="/dns/health" hx-trigger="load" hx-swap="innerHTML"></div>
+
+{% if config_error %}<div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ config_error }}</div>{% endif %}
+{% if stats_error %}<div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("Statistics are unavailable: {error}", error=stats_error) }}</div>{% endif %}
+
+{% if summary %}
+<div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mb-4">
+  {{ tile(_("Queries"), summary.queries, _("since Unbound started")) }}
+  {{ tile(_("Cache hit ratio"), ("%.0f%%" % (summary.hit_ratio * 100)) if summary.hit_ratio is not none else "-", _("{hits} hits, {misses} misses", hits=summary.cache_hits, misses=summary.cache_misses)) }}
+  {{ tile(_("Blocked"), blocked_total, _("in the last {n} logged queries", n=window)) }}
+  {{ tile(_("Recursion time"), ("%.0f ms" % summary.recursion_ms) if summary.recursion_ms else "-", _("average, cache misses")) }}
+  {{ tile(_("Encrypted"), summary.tls_queries + summary.https_queries, _("{tls} DoT, {https} DoH", tls=summary.tls_queries, https=summary.https_queries)) }}
+  {{ tile(_("DNSSEC"), summary.secure, _("validated answers, {bogus} bogus", bogus=summary.bogus)) }}
+</div>
+{% endif %}
+
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-4">
+  <div class="flex items-center gap-2 mb-2">
+    <h2 class="font-semibold text-sm">{{ _("Queries over time") }}</h2>
+    <div class="ml-auto flex gap-1 text-xs">
+      {% for r in ranges %}<a href="/dns?range={{ r }}" class="px-2 py-1 rounded-md {% if r == range %}bg-slate-700 text-slate-100{% else %}text-slate-400 hover:text-slate-100{% endif %}">{{ r }}</a>{% endfor %}
+    </div>
+  </div>
+  {% if peak %}
+  <svg viewBox="0 0 480 90" class="w-full h-28" role="img" aria-label="{{ _('Queries over time') }}">
+    {% for b in series %}
+    {% set h = (b.queries / peak * 80) %}
+    {% set eh = ((b.servfail + b.refused) / peak * 80) %}
+    <rect x="{{ loop.index0 * 10 + 1 }}" y="{{ 85 - h }}" width="8" height="{{ h }}" rx="1.5" class="fill-emerald-500/70"><title>{{ b.queries }} {{ _("queries") }}</title></rect>
+    {% if eh %}<rect x="{{ loop.index0 * 10 + 1 }}" y="{{ 85 - eh }}" width="8" height="{{ eh }}" rx="1.5" class="fill-red-500"><title>{{ b.servfail + b.refused }} {{ _("failed") }}</title></rect>{% endif %}
+    {% endfor %}
+    <line x1="0" y1="85.5" x2="480" y2="85.5" class="stroke-slate-700"/>
+  </svg>
+  <p class="text-xs text-slate-500">{{ _("Peak {peak} queries per interval. Red: SERVFAIL or REFUSED answers.", peak=peak) }}</p>
+  {% else %}
+  <p class="text-sm text-slate-500">{{ _("No history yet. Sandia samples Unbound's counters every minute while it runs.") }}</p>
+  {% endif %}
+</div>
+
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+  {{ toplist(_("Top queried domains"), top_domains, "name", _("No queries in the log.")) }}
+  {{ toplist(_("Top blocked domains"), top_blocked, "name", _("Nothing blocked in the log.")) }}
+  {{ toplist(_("Top clients"), top_clients, "client", _("No queries in the log.")) }}
+</div>
+{% if log_unavailable %}
+<div class="rounded-md px-3 py-2 mb-4 text-sm bg-slate-900 text-slate-400 border border-slate-800">{{ log_unavailable }}</div>
+{% elif not window %}
+<div class="rounded-md px-3 py-2 mb-4 text-sm bg-slate-900 text-slate-400 border border-slate-800">{{ _("The log has no queries. Turn on query logging in DNS Settings to see top lists and the query log.") }}</div>
+{% else %}
+<p class="text-xs text-slate-500 mb-4">{{ _("Top lists cover the last {n} logged queries (since {since}).", n=window, since=window_start) }}</p>
+{% endif %}
+
+{% if summary %}
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <h2 class="font-semibold text-sm mb-2">{{ _("Answers") }}</h2>
+    {% if summary.rcodes %}
+    <div class="flex flex-wrap gap-2 text-sm">
+      {% for name, count in summary.rcodes.items() %}<span class="px-2 py-1 rounded-md bg-slate-800 {% if name in ('SERVFAIL', 'REFUSED') %}text-red-400{% endif %}">{{ name }} <b>{{ count }}</b></span>{% endfor %}
+    </div>
+    {% else %}<p class="text-sm text-slate-500">{{ _("No answers counted yet.") }}</p>{% endif %}
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    <h2 class="font-semibold text-sm mb-2">{{ _("Query types") }}</h2>
+    {% if summary.qtypes %}
+    <div class="flex flex-wrap gap-2 text-sm">
+      {% for name, count in summary.qtypes.items() %}<span class="px-2 py-1 rounded-md bg-slate-800">{{ name }} <b>{{ count }}</b></span>{% endfor %}
+    </div>
+    {% else %}<p class="text-sm text-slate-500">{{ _("No queries counted yet.") }}</p>{% endif %}
+  </div>
+</div>
+{% endif %}
+
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+  <h2 class="font-semibold text-sm mb-2">{{ _("Resolve a name") }}</h2>
+  <form hx-post="/dns/lookup" hx-target="#lookup-result" hx-swap="innerHTML" class="flex flex-wrap gap-2">{{ csrf_input() }}
+    <input name="name" required placeholder="example.com" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-emerald-500">
+    <select name="qtype" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm">{% for t in ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'PTR'] %}<option>{{ t }}</option>{% endfor %}</select>
+    <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('search', 'w-4 h-4') }} {{ _("Resolve") }}</button>
+  </form>
+  <div id="lookup-result" class="mt-3"></div>
+</div>
+{% endblock %}

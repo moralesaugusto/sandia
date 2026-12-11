@@ -117,6 +117,57 @@ everyday use or dummy mode; run it with `sudo` when it needs to touch real
 system files (`/etc/kea/kea-dhcp4.conf`) or control the `kea-dhcp4-server`
 service.
 
+## Trying the beta branch
+
+The `beta` branch adds Unbound DNS management (query log, statistics, rules, rewrites, AdGuard-format blocklists, DNS-over-TLS/HTTPS) and an installer that can install Kea, Unbound or both. `main` is unchanged. Always run the installer as root.
+
+### New machine
+
+```bash
+apt-get install -y git
+git clone -b beta https://github.com/moralesaugusto/sandia.git /opt/sandia
+/opt/sandia/install.sh --with both      # or --with kea, or --with unbound
+```
+
+It prints the URL and the generated admin password. Kea listens on no interface and Unbound on localhost only until you configure them in Sandia.
+
+### Machine that already runs Sandia from `main`
+
+This assumes Sandia was installed with `install.sh` into `/opt/sandia`. Its data (`/var/lib/sandia`) and Kea's configuration are kept.
+
+```bash
+# 1. Back up (copies of the Sandia data and the Kea config)
+cp -a /var/lib/sandia /var/lib/sandia.bak
+cp -a /etc/kea /etc/kea.bak
+
+# 2. Switch to the beta branch
+cd /opt/sandia
+git status --short          # must be empty; commit or stash local changes first
+git fetch origin
+git checkout beta
+
+# 3. Update the Python environment and restart Sandia
+./install.sh --with kea --service
+```
+
+`--with kea` keeps the machine DHCP-only: nothing else is installed, and the DNS menu shows a notice saying Unbound is not installed. To add DNS as well, use `--with both` (or run the script again later). The database gets its new table by itself, your users, settings and backups stay as they are, and Kea's configuration is not touched. If `/opt/sandia` was not installed from a git clone, clone the beta branch into a new directory and run its `install.sh` instead.
+
+Unbound note: if `systemd-resolved` is running, it holds port 53 on 127.0.0.53 and stops Unbound listening on every address. Disable it first if you want Unbound to serve your network (see the README).
+
+### Going back to `main`
+
+```bash
+cd /opt/sandia
+git checkout main
+./install.sh --with kea --service
+```
+
+Unbound and its configuration stay on the machine, unmanaged. If you used the DNS pages, apply or cancel any pending DNS change first: `main` does not know about them. Restore `/var/lib/sandia.bak` only if something is wrong with the data.
+
+### Reporting problems
+
+Say which branch and commit you ran (`git -C /opt/sandia log -1 --oneline`), what you did, and the output of `journalctl -u sandia -n 50`.
+
 ## Prerequisites
 
 `install.sh` does all of this on Debian 13 (see the README). By hand:
@@ -385,6 +436,54 @@ every other byte in the file (header comments, `server-duid`, anything
 else it doesn't need to touch, and the current state of every lease) is
 left completely alone, and a timestamped backup is taken first. It's a
 no-op if there's nothing stale to remove.
+
+## DNS (Unbound)
+
+Kea (DHCP) and Unbound (DNS) are both optional. `./install.sh --with kea|unbound|both` chooses what to install (the script asks if you do not say), and running it again later adds the other one. All menus are always shown; a page whose server is missing says to run the installer.
+
+When `unbound` is installed (or `SANDIA_DNS=1`), a **DNS** menu appears. Sandia
+manages one file, `/etc/unbound/unbound.conf.d/zz-sandia.conf`; other files
+in that directory are left alone, and its settings win over them because it
+sorts last. Every change is validated (`unbound-checkconf`), reviewed,
+applied, verified and rolled back automatically if Unbound does not come
+back, like DHCP changes. Backups are on the Backups page.
+
+- **Overview**: live counters (from `unbound-control`), a history graph
+  (sampled once a minute), top queried/blocked domains and clients, and a
+  health check. Top lists cover the logged window and say so.
+- **Query Log**: needs query logging, which is on by default and writes
+  every query to the journal (a privacy cost). Right-click a domain to
+  block, allow or flush it; a client links to its device.
+- **Rules**: AdGuard syntax: `||example.org^`, `@@||example.org^`,
+  `||example.org^$dnsrewrite=192.0.2.1`, hosts-style lines. Anything else is
+  rejected with a reason. Allow rules override block rules written here,
+  not blocklists.
+- **Blocklists**: add AdGuard filter lists or hosts files by address (for
+  example `https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt`).
+  Sandia downloads and converts them (`||domain^`, `@@||domain^`, hosts
+  lines; other lines are skipped and counted) and shows rules, last update
+  and status. Edit, remove, "Check for updates" (one or all) and an automatic
+  schedule are on the page. Plain RPZ zones that Unbound downloads itself can
+  also be added (the zone name must be the list's own domain).
+- **Rewrites**: a name or `*.wildcard` answered with an address or a CNAME.
+- **Upstreams**: two fields, regular and encrypted. Unbound forwards only
+  over DNS-over-TLS, so `https://host/dns-query` is used as DNS-over-TLS.
+  "Check servers" tests them without saving.
+- **Encrypted DNS certificate**: generate a self-signed ECDSA P-384
+  certificate; the certificate and (for administrators) the key are shown.
+- **Settings**: listeners, allowed clients, upstreams (plain or
+  DNS-over-TLS), DNS-over-TLS (853) and DNS-over-HTTPS (443, `/dns-query`)
+  with a generated self-signed or an uploaded certificate, caching, logging.
+  The certificate and key are written to `/etc/unbound` (key `0640
+  root:unbound`).
+- Listener, TLS, cache-size and module changes restart Unbound (emptying its
+  cache); rule, record and upstream-address changes reload it.
+- Debian's `systemd-resolved` stub holds 127.0.0.53:53 and stops Unbound
+  listening on every address; disable it first if you want that.
+
+Environment variables: `SANDIA_DNS` (`auto`, `1`, `0`), `SANDIA_UNBOUND_CONF`,
+`SANDIA_UNBOUND_SERVICE`, `SANDIA_UNBOUND_CONTROL_SOCKET`,
+`SANDIA_DNS_LOG_PATH` (`journal` or a file), `SANDIA_UNBOUND_TLS_DIR`.
 
 ## Kea DHCPv4
 

@@ -1,0 +1,22 @@
+{% from "base.html" import icon with context %}
+<div class="flex items-center justify-between mb-3">
+  <div class="text-xs font-semibold uppercase tracking-wide text-slate-500">{{ _("DNS activity") }}</div>
+  <a href="/dns/queries?q={{ ip | urlencode }}" class="text-xs text-emerald-400 hover:underline">{{ _("Open in the query log") }}</a>
+</div>
+{% if unavailable %}
+<div class="text-sm text-amber-400 flex items-center gap-2">{{ icon('warning', 'w-4 h-4 shrink-0') }} {{ unavailable }}</div>
+{% elif not total %}
+<div class="text-sm text-slate-500">{{ _("No DNS queries from {ip} in the log.", ip=ip) }}</div>
+{% else %}
+<p class="text-sm text-slate-400 mb-2">{{ _("{n} queries in the log, {blocked} blocked.", n=total, blocked=blocked) }}</p>
+<div class="grid md:grid-cols-2 gap-4 text-sm">
+  <div>
+    <div class="text-xs text-slate-500 mb-1">{{ _("Most asked for") }}</div>
+    {% for name, count in top_names %}<div class="flex justify-between font-mono cursor-context-menu" oncontextmenu="openContextMenu(event, '/dns/menu?name={{ name | urlencode }}')"><span>{{ name }}</span><span class="text-slate-500">{{ count }}</span></div>{% endfor %}
+  </div>
+  <div>
+    <div class="text-xs text-slate-500 mb-1">{{ _("Latest") }}</div>
+    {% for q in recent %}<div class="font-mono flex gap-2 cursor-context-menu" oncontextmenu="openContextMenu(event, '/dns/menu?name={{ q.name | urlencode }}&by={{ (q.blocked_by or '') | urlencode }}')"><span class="text-slate-500 text-xs">{{ q.timestamp }}</span><span class="{% if q.blocked_by %}text-red-400{% endif %} break-all">{{ q.name }}</span></div>{% endfor %}
+  </div>
+</div>
+{% endif %}
