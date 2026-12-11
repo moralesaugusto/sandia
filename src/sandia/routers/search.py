@@ -41,12 +41,11 @@ def _entries(user: User, settings: Settings) -> list[tuple[str, str, str, str]]:
         pages.append((_("DHCP Raw Config"), "/config/raw", adv, "edit file kea json"))
     if dns:
         pages.append((_("DNS Raw Config"), "/dns/raw", adv, "edit file unbound"))
-    if dhcp:
-        pages.append((_("DHCP Service"), "/service", adv, "restart enable disable boot kea status"))
-    if dns:
-        pages.append((_("DNS Service"), "/dns/service", adv, "restart enable disable boot unbound status"))
+    pages.append((_("Service Status"), "/service", adv, "restart enable disable boot kea unbound dhcp dns"))
     pages += [
         (_("Backups"), "/backups", adv, "restore rollback snapshots"),
+        (_("Advanced options"), "/settings/advanced", adv, "rollback banner backups kept log window sampling page size session timeout"),
+        (_("Certificates"), "/settings/certificates", adv, "let's encrypt letsencrypt https tls ssl certbot trusted renew dot doh"),
         (_("AI Settings"), "/settings/ai", adv, "assistant model api key"),
         (_("Overview"), "/diagnostics", _("Diagnostics"), "troubleshoot checks"),
         (_("Event Log"), "/diagnostics/events", _("Diagnostics"), "dhcp events journal"),

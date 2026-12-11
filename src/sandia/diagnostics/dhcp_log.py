@@ -23,6 +23,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .. import advanced
 from ..config import JOURNAL, Settings
 from ..dhcpd.backend import get_backend
 
@@ -161,12 +162,13 @@ def load_dhcp_events(settings: Settings) -> tuple[list[DhcpEvent], str | None]:
     says nothing happened"."""
     path = settings.dhcp_log_path
     if path == JOURNAL and not settings.dummy_data:
-        text, unavailable = read_journal(settings)
+        window = advanced.get(settings)
+        text, unavailable = read_journal(settings, lines=window.dhcp_journal_lines, max_bytes=window.dhcp_log_bytes)
         return ([], unavailable) if unavailable else (get_backend(settings).parse_log(text), None)
     if not path.exists():
         return [], f"DHCP log not found at {path}"
     try:
-        text = tail(path, MAX_LOG_BYTES)
+        text = tail(path, advanced.get(settings).dhcp_log_bytes)
     except OSError as exc:
         return [], f"DHCP log not readable: {exc}"
     return get_backend(settings).parse_log(text), None

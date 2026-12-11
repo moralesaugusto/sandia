@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## 1.6.2
+
+### Added
+- Advanced Settings > Advanced options (admin): turn the rollback banner off or choose how long it is offered (5, 10, 30 or 60 minutes); keep only the newest N backups per service; choose how much of the DHCP and DNS logs are read, how often the DNS statistics are sampled, the query log page size, and how long a login lasts. The defaults are what Sandia did before.
+- Advanced Settings > Certificates: optional Let's Encrypt certificates for the web interface and for Unbound's DNS-over-TLS and DNS-over-HTTPS, with a web check or a Cloudflare or RFC 2136 DNS check, a test run first, automatic renewal, and a way back: a certificate that does not load or answer is replaced by the previous one, Unbound's files are restored if it rejects them, and a button goes back by hand. It needs `certbot` (`./install.sh --letsencrypt`) and does nothing until it is set up.
+
+### Changed
+- Version bumped to 1.6.2.
+
 ## 1.6.1
 
 ### Added
@@ -12,13 +21,15 @@ All notable changes to this project are documented here.
 - DNS query log: filter by date and time (From and To, in server time, or a quick period of 15 minutes, an hour, 24 hours or 7 days; the journal is asked only for that part) and page through the results, 250 rows per page by default (50, 100 or 500 can be chosen), with Previous and Next and the filters kept across pages.
 - Dashboard: coloured sections (DHCP green, DNS pink, Memory in the brand colours), icon badges on the DNS tiles, a bar of how the last hour's answers were split (allowed, cached, NXDOMAIN, blocked, failed) with a link to each, a bar of how the machine's memory is split between Sandia, Kea, Unbound, everything else and what is free, a Normal, High or Critical label on each subnet bar, and a coloured dot on each recent activity entry (failures red, removals and resets amber).
 - Wall of Shame: a DNS part below the abandoned leases with the most blocked clients, the chattiest clients, the same name asked again and again by one client, and the clients with the most failed lookups (NXDOMAIN, SERVFAIL, REFUSED). Plain counts from the query log for the same 24 hours, 7 days or all available, each count linking to the matching queries.
-- Sidebar: Reservations, Leases and Interfaces are grouped under a new DHCP menu. Advanced Settings gains DNS Raw Config and DNS Service (the Unbound status, restart and enable at boot, moved from DNS > Settings); the existing entries are now called DHCP Raw Config and DHCP Service.
+- Sidebar: Reservations, Leases and Interfaces are grouped under a new DHCP menu. Advanced Settings gains DNS Raw Config; the existing Raw Config entry is now called DHCP Raw Config.
 - The Dashboard says it is a front end for Kea DHCPv4 and the Unbound resolver; the backend badge beside the logo in the sidebar is gone.
 - The About page has an Unbound DNS section: the version Unbound reports, the service, the managed config file, the control socket, where the DNS queries are read from and how many log lines, how long history is kept, and the certificate and blocklist folders.
 
 ### Changed
 - The sidebar search box now searches pages and settings (for example "raw", "lease time" or "doh") instead of leases, reservations and subnets, which have their own search on their pages. It only lists what the signed-in role can open.
 - The About page and `sandia --version` read the version from `pyproject.toml` in a source checkout, so it follows `git pull` without waiting for `uv sync`. Restart the service to load the pulled code.
+- Advanced Settings has one Service Status page for the DHCP and DNS services (status, restart, enable at boot) in place of the separate DHCP Service and DNS Service pages.
+- DNS overview: the panels, the stat tiles and Health have icons, coloured like the Dashboard (sky for queries, pink for blocked, emerald for healthy).
 - Version bumped to 1.6.1.
 
 ## 1.6.0

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Advanced options") }} - Sandia{% endblock %}
+{% block content %}
+{% macro shown(kind, v) %}{% if kind == 'minutes' %}{{ _("{n} minutes", n=v) }}{% elif kind == 'backups' %}{% if v == 0 %}{{ _("All") }}{% else %}{{ _("Newest {n}", n=v) }}{% endif %}{% elif kind == 'mb' %}{{ _("{n} MB", n=v) }}{% elif kind == 'lines' %}{{ "{:,}".format(v) }}{% elif kind == 'interval' %}{% if v < 60 %}{{ _("{n} seconds", n=v) }}{% else %}{{ _("{n} minutes", n=v // 60) }}{% endif %}{% elif kind == 'rows' %}{{ _("{n} per page", n=v) }}{% else %}{% if v < 24 %}{{ _("{n} hours", n=v) }}{% else %}{{ _("{n} days", n=v // 24) }}{% endif %}{% endif %}{% endmacro %}
+{% macro choice(name, label, hint, kind) %}
+<div class="px-5 py-4 flex flex-wrap items-start justify-between gap-3">
+  <div class="max-w-xl">
+    <label for="{{ name }}" class="text-sm font-medium">{{ label }}</label>
+    <p class="text-xs text-slate-500 mt-0.5">{{ hint }}</p>
+  </div>
+  <select id="{{ name }}" name="{{ name }}" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm">
+    {% for value in choices[name] %}<option value="{{ value }}" {% if options[name] == value %}selected{% endif %}>{{ shown(kind, value) }}</option>{% endfor %}
+  </select>
+</div>
+{% endmacro %}
+<h1 class="text-xl font-semibold mb-1 flex items-center gap-2">{{ icon('settings', 'w-5 h-5 text-slate-500') }} {{ _("Advanced options") }}</h1>
+<p class="text-sm text-slate-500 mb-6 max-w-2xl">{{ _("How Sandia itself behaves. These are saved in Sandia's data directory; they never change the DHCP or DNS configuration.") }}</p>
+
+<form method="post" action="/settings/advanced" class="max-w-3xl">{{ csrf_input() }}
+  <h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-2">{{ _("Changes and backups") }}</h2>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800 mb-6">
+    <div class="px-5 py-4 flex items-start justify-between gap-3">
+      <div class="max-w-xl">
+        <label for="rollback_banner" class="text-sm font-medium">{{ _("Offer to roll back after a change") }}</label>
+        <p class="text-xs text-slate-500 mt-0.5">{{ _("Shows the Keep or Roll back banner at the top of every page after a change is applied. Turned off, the banner is hidden. Backups are still taken, an applied change that fails is still undone automatically, and Backups can still restore an earlier file.") }}</p>
+      </div>
+      <input id="rollback_banner" name="rollback_banner" type="checkbox" {% if options.rollback_banner %}checked{% endif %} class="mt-1 h-5 w-5 rounded bg-slate-800 border-slate-600 accent-emerald-500">
+    </div>
+    {{ choice("rollback_minutes", _("How long the banner is offered"), _("After this time the change is final and the banner goes away."), "minutes") }}
+    {{ choice("backups_kept", _("Backups kept"), _("Per service. The oldest backups are deleted after a change is applied. A backup that is still offered for rollback is never the oldest."), "backups") }}
+  </div>
+
+  <h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-2">{{ _("Logs and statistics") }}</h2>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800 mb-6">
+    {{ choice("dhcp_log_mb", _("DHCP log read per request"), _("How much of the end of the DHCP log is read and parsed for events. More reaches further back but uses more memory and time."), "mb") }}
+    {{ choice("dns_log_lines", _("DNS log lines read"), _("How many of the latest Unbound log lines are read for the query log and top lists. A busy resolver fills this quickly."), "lines") }}
+    {{ choice("sample_seconds", _("DNS statistics sampling"), _("How often Sandia reads Unbound's counters and upstream speed for the history graphs. Shorter is finer but stores more."), "interval") }}
+    {{ choice("page_size", _("Query log rows per page"), _("The page size the DNS query log opens with. The page itself can still change it."), "rows") }}
+  </div>
+
+  <h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-2">{{ _("Sign-in") }}</h2>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800 mb-6">
+    {{ choice("session_hours", _("Stay signed in for"), _("After this time since signing in, a person must sign in again. It applies to everyone already signed in."), "hours") }}
+  </div>
+  <button type="submit" class="flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 hover:from-pink-400 hover:to-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('check', 'w-4 h-4') }} {{ _("Save") }}</button>
+</form>
+{% endblock %}

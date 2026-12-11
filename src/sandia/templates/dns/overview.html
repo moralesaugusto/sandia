@@ -1,16 +1,19 @@
 {% extends "base.html" %}
 {% block title %}{{ _("DNS") }} - Sandia{% endblock %}
 {% block content %}
-{% macro tile(label, value, hint="") %}
+{% macro heading(icon_name, tone, title, extra="") %}
+<h2 class="font-semibold text-sm flex items-center gap-2 {{ extra }}">{{ icon(icon_name, 'w-4 h-4 text-' ~ tone ~ '-400') }}{{ title }}</h2>
+{% endmacro %}
+{% macro tile(label, value, hint="", icon_name="") %}
 <div class="bg-slate-900 border border-slate-800 rounded-xl px-4 py-3">
-  <div class="text-xs uppercase tracking-wide text-slate-500">{{ label }}</div>
+  <div class="text-xs uppercase tracking-wide text-slate-500 flex items-center gap-1.5">{% if icon_name %}{{ icon(icon_name, 'w-3.5 h-3.5') }}{% endif %}{{ label }}</div>
   <div class="text-2xl font-semibold mt-1">{{ value }}</div>
   {% if hint %}<div class="text-xs text-slate-500 mt-0.5">{{ hint }}</div>{% endif %}
 </div>
 {% endmacro %}
-{% macro toplist(title, rows, kind, empty) %}
+{% macro toplist(icon_name, tone, title, rows, kind, empty) %}
 <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-  <h2 class="font-semibold text-sm mb-2">{{ title }}</h2>
+  {{ heading(icon_name, tone, title, "mb-2") }}
   <table class="w-full text-sm"><tbody class="divide-y divide-slate-800">
     {% for value, count in rows %}
     <tr class="cursor-context-menu hover:bg-slate-800/60" oncontextmenu="openContextMenu(event, '/dns/menu?{{ 'client' if kind == 'client' else 'name' }}={{ value | urlencode }}')">
@@ -51,19 +54,19 @@
 
 {% if summary %}
 <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 mb-4">
-  {{ tile(_("Queries"), summary.queries, _("since Unbound started")) }}
-  {{ tile(_("Cache hit ratio"), ("%.0f%%" % (summary.hit_ratio * 100)) if summary.hit_ratio is not none else "-", _("{hits} hits, {misses} misses", hits=summary.cache_hits, misses=summary.cache_misses)) }}
-  {{ tile(_("Blocked"), blocked_total, _("in the last {n} logged queries", n=window)) }}
-  {% if answer %}{{ tile(_("Answer time"), "%.0f ms" % answer.average_ms, _("average, p95 {p95} ms; cached {cached}, not cached {uncached}", p95="%.0f" % answer.p95_ms, cached=("%.0f ms" % answer.cached_ms) if answer.cached_ms is not none else "-", uncached=("%.0f ms" % answer.uncached_ms) if answer.uncached_ms is not none else "-")) }}{% else %}{{ tile(_("Answer time"), "-", _("no answered queries in this range")) }}{% endif %}
-  {{ tile(_("Recursion time"), ("%.0f ms" % summary.recursion_ms) if summary.recursion_ms else "-", _("average, cache misses")) }}
-  {{ tile(_("Encrypted"), summary.tls_queries + summary.https_queries, _("{tls} DoT, {https} DoH", tls=summary.tls_queries, https=summary.https_queries)) }}
-  {{ tile(_("DNSSEC"), summary.secure, _("validated answers, {bogus} bogus", bogus=summary.bogus)) }}
+  {{ tile(_("Queries"), summary.queries, _("since Unbound started"), "search") }}
+  {{ tile(_("Cache hit ratio"), ("%.0f%%" % (summary.hit_ratio * 100)) if summary.hit_ratio is not none else "-", _("{hits} hits, {misses} misses", hits=summary.cache_hits, misses=summary.cache_misses), "database") }}
+  {{ tile(_("Blocked"), blocked_total, _("in the last {n} logged queries", n=window), "block") }}
+  {% if answer %}{{ tile(_("Answer time"), "%.0f ms" % answer.average_ms, _("average, p95 {p95} ms; cached {cached}, not cached {uncached}", p95="%.0f" % answer.p95_ms, cached=("%.0f ms" % answer.cached_ms) if answer.cached_ms is not none else "-", uncached=("%.0f ms" % answer.uncached_ms) if answer.uncached_ms is not none else "-"), "gauge") }}{% else %}{{ tile(_("Answer time"), "-", _("no answered queries in this range"), "gauge") }}{% endif %}
+  {{ tile(_("Recursion time"), ("%.0f ms" % summary.recursion_ms) if summary.recursion_ms else "-", _("average, cache misses"), "refresh") }}
+  {{ tile(_("Encrypted"), summary.tls_queries + summary.https_queries, _("{tls} DoT, {https} DoH", tls=summary.tls_queries, https=summary.https_queries), "key") }}
+  {{ tile(_("DNSSEC"), summary.secure, _("validated answers, {bogus} bogus", bogus=summary.bogus), "check") }}
 </div>
 {% endif %}
 
 <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-4">
   <div class="flex items-center gap-2 mb-2">
-    <h2 class="font-semibold text-sm">{{ _("Queries over time") }}</h2>
+    {{ heading("chart", "sky", _("Queries over time")) }}
     <div class="ml-auto flex gap-1 text-xs">
       {% for r in ranges %}<a href="/dns?range={{ r }}" class="px-2 py-1 rounded-md {% if r == range %}bg-slate-700 text-slate-100{% else %}text-slate-400 hover:text-slate-100{% endif %}">{{ r }}</a>{% endfor %}
     </div>
@@ -95,16 +98,16 @@
 
 <div id="speed" class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-4">
   <div class="flex items-center gap-2 mb-2">
-    <h2 class="font-semibold text-sm">{{ _("Upstream speed") }}</h2>
+    {{ heading("gauge", "emerald", _("Upstream speed")) }}
     <span class="text-xs text-slate-500">{{ _("round-trip time to each upstream resolver, as Unbound measures it") }}</span>
   </div>
   <div hx-get="/dns/speed?range={{ range }}" hx-trigger="load, every 10s" hx-swap="innerHTML"></div>
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
-  {{ toplist(_("Top queried domains"), top_domains, "name", _("No queries in the log.")) }}
-  {{ toplist(_("Top blocked domains"), top_blocked, "name", _("Nothing blocked in the log.")) }}
-  {{ toplist(_("Top clients"), top_clients, "client", _("No queries in the log.")) }}
+  {{ toplist("globe", "sky", _("Top queried domains"), top_domains, "name", _("No queries in the log.")) }}
+  {{ toplist("block", "pink", _("Top blocked domains"), top_blocked, "name", _("Nothing blocked in the log.")) }}
+  {{ toplist("devices", "emerald", _("Top clients"), top_clients, "client", _("No queries in the log.")) }}
 </div>
 {% if not oui_cached %}
 <div class="rounded-md px-3 py-2 mb-4 text-sm bg-slate-900 text-slate-400 border border-slate-800">{{ _("Vendor names come from a short built-in list. Download the full IEEE registry with Update OUI database on the About page.") }} <a href="/about" class="text-emerald-400 hover:underline">{{ _("About") }}</a></div>
@@ -120,7 +123,7 @@
 {% if summary %}
 <div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
   <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-    <h2 class="font-semibold text-sm mb-2">{{ _("Answers") }}</h2>
+    {{ heading("check", "emerald", _("Answers"), "mb-2") }}
     {% if summary.rcodes %}
     <div class="flex flex-wrap gap-2 text-sm">
       {% for name, count in summary.rcodes.items() %}<span class="px-2 py-1 rounded-md bg-slate-800 {% if name in ('SERVFAIL', 'REFUSED') %}text-red-400{% endif %}">{{ name }} <b>{{ count }}</b></span>{% endfor %}
@@ -128,7 +131,7 @@
     {% else %}<p class="text-sm text-slate-500">{{ _("No answers counted yet.") }}</p>{% endif %}
   </div>
   <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-    <h2 class="font-semibold text-sm mb-2">{{ _("Query types") }}</h2>
+    {{ heading("tag", "slate", _("Query types"), "mb-2") }}
     {% if summary.qtypes %}
     <div class="flex flex-wrap gap-2 text-sm">
       {% for name, count in summary.qtypes.items() %}<span class="px-2 py-1 rounded-md bg-slate-800">{{ name }} <b>{{ count }}</b></span>{% endfor %}
@@ -139,7 +142,7 @@
 {% endif %}
 
 <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-  <h2 class="font-semibold text-sm mb-2">{{ _("Resolve a name") }}</h2>
+  {{ heading("search", "slate", _("Resolve a name"), "mb-2") }}
   <form hx-post="/dns/lookup" hx-target="#lookup-result" hx-swap="innerHTML" class="flex flex-wrap gap-2">{{ csrf_input() }}
     <input name="name" required placeholder="example.com" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm w-64 focus:outline-none focus:ring-2 focus:ring-emerald-500">
     <select name="qtype" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm">{% for t in ['A', 'AAAA', 'CNAME', 'MX', 'TXT', 'NS', 'PTR'] %}<option>{{ t }}</option>{% endfor %}</select>

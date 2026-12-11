@@ -26,13 +26,16 @@ from .errors import register_exception_handlers
 from .http_redirect import start_redirect_server
 from .i18n import LanguageMiddleware, template_gettext
 from .ip_map import MAX_CELLS
+from .letsencrypt import renew_forever, startup_pair, verify_gui_after_start
 from .models import User
 from .routers import (
     about,
+    advanced_options,
     ai,
     audit_router,
     auth,
     backups,
+    certificates,
     dashboard,
     devices,
     diagnostics,
@@ -48,8 +51,8 @@ from .routers import (
     subnets,
     users,
 )
+from .routers.dns import _load as load_dns_config
 from .security import hash_password
-from .tls import ensure_self_signed_cert
 from .utilization import utilization_color
 from .vendors import configure as configure_vendors
 from .vendors import lookup_vendor
@@ -113,6 +116,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             if settings.dns_enabled and not settings.dummy_data
             else []
         )
+        # Let's Encrypt is optional: both tasks end at once when it is not configured.
+        background += [
+            asyncio.create_task(renew_forever(settings, app.state.engine, load_dns_config)),
+            asyncio.create_task(verify_gui_after_start(settings)),
+        ]
         yield
         for task in background:
             task.cancel()
@@ -166,6 +174,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(interfaces.router)
     app.include_router(diagnostics.router)
     app.include_router(ai.router)
+    app.include_router(advanced_options.router)
+    app.include_router(certificates.router)
     app.include_router(dns.router)
 
     return app
@@ -316,7 +326,7 @@ def run(argv: list[str] | None = None) -> None:
     ssl_kwargs = {}
     if settings.enable_https:
         try:
-            cert_path, key_path = ensure_self_signed_cert(settings.tls_dir)
+            cert_path, key_path = startup_pair(settings)
         except PermissionError as exc:
             print(_explain_permission_error(exc), file=sys.stderr)
             sys.exit(1)

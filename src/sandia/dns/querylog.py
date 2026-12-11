@@ -21,8 +21,9 @@ from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 
+from .. import advanced
 from ..config import JOURNAL, Settings
-from ..diagnostics.dhcp_log import MAX_LOG_BYTES, read_journal, tail
+from ..diagnostics.dhcp_log import read_journal, tail
 from . import retention
 
 # Local-zone actions that answer without asking an upstream; "transparent"
@@ -168,11 +169,12 @@ def load_dns_queries(
 def _read_queries(settings: Settings, since: float | None, until: float | None) -> tuple[list[DnsQuery], str | None]:
     path = settings.dns_log_path
     if path == JOURNAL and not settings.dummy_data:
+        window = advanced.get(settings)
         text, unavailable = read_journal(
             settings,
             settings.unbound_service_name,
-            DNS_JOURNAL_LINES,
-            MAX_LOG_BYTES * 4,
+            window.dns_log_lines,
+            window.dns_log_bytes,
             since,
             until,
         )
@@ -180,7 +182,7 @@ def _read_queries(settings: Settings, since: float | None, until: float | None) 
     if not path.exists():
         return [], f"DNS log not found at {path}"
     try:
-        text = tail(path, MAX_LOG_BYTES * 4)
+        text = tail(path, advanced.get(settings).dns_log_bytes)
     except OSError as exc:
         return [], f"DNS log not readable: {exc}"
     return parse_query_log(text), None

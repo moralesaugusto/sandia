@@ -156,6 +156,12 @@ class Settings:
     def dns_dummy_stats_path(self) -> Path:
         return self.unbound_conf_path.parent / "stats.txt"
 
+    # Let's Encrypt is optional: it needs the `certbot` command, found on PATH or here.
+    certbot_path: str = field(default_factory=lambda: os.environ.get("SANDIA_CERTBOT", "certbot"))
+    # Only for testing against another ACME server (such as Pebble) and its CA file.
+    acme_server: str = field(default_factory=lambda: os.environ.get("SANDIA_ACME_SERVER", ""))
+    acme_ca: str = field(default_factory=lambda: os.environ.get("SANDIA_ACME_CA", ""))
+
     @property
     def initial_password_path(self) -> Path:
         return self.data_dir / "initial-admin-password"

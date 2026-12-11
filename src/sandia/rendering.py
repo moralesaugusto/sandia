@@ -2,6 +2,7 @@ from fastapi import Request
 from fastapi.responses import HTMLResponse
 from sqlmodel import Session
 
+from . import advanced
 from .ai import load_ai_settings
 from .i18n import current_language
 from .rollback_window import rollback_offer
@@ -19,7 +20,7 @@ def render(request: Request, template_name: str, status_code: int = 200, **conte
         # Drives the floating assistant in base.html.
         with Session(request.app.state.engine) as session:
             context["ai_enabled"] = load_ai_settings(session).configured
-        if context["user"].role in ("admin", "operator"):
+        if context["user"].role in ("admin", "operator") and advanced.get(request.app.state.settings).rollback_banner:
             settings = request.app.state.settings
             context["rollbacks"] = [offer for offer in (rollback_offer(settings), rollback_offer(settings, "dns") if settings.dns_enabled else None) if offer]
     context["flash"] = request.session.pop("flash", None)

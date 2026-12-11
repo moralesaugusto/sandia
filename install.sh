@@ -9,15 +9,18 @@
 #   ./install.sh --with both     install Kea and Unbound (also: kea, unbound)
 #   ./install.sh --service       install the service without asking
 #   ./install.sh --no-service    do not install the service
+#   ./install.sh --letsencrypt   also install certbot, for the optional Let's Encrypt page
 set -euo pipefail
 
 service=ask
 with=ask
-usage() { echo "Usage: $0 [--with kea|unbound|both] [--service|--no-service]" >&2; exit 2; }
+letsencrypt=no
+usage() { echo "Usage: $0 [--with kea|unbound|both] [--service|--no-service] [--letsencrypt]" >&2; exit 2; }
 while [ $# -gt 0 ]; do
     case "$1" in
         --service) service=yes ;;
         --no-service) service=no ;;
+        --letsencrypt) letsencrypt=yes ;;
         --with) shift; [ $# -gt 0 ] || usage; with=$1 ;;
         --with=*) with=${1#--with=} ;;
         *) usage ;;
@@ -67,6 +70,7 @@ case "$with" in unbound|both) want_unbound=yes ;; esac
 packages="curl ca-certificates openssh-client"
 [ "$want_kea" = yes ] && packages="$packages kea-dhcp4-server"
 [ "$want_unbound" = yes ] && packages="$packages unbound"
+[ "$letsencrypt" = yes ] && packages="$packages certbot python3-certbot-dns-cloudflare python3-certbot-dns-rfc2136"
 step "Installing packages ($packages)"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq

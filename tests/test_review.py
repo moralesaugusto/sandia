@@ -12,7 +12,8 @@ from sqlmodel import Session, select
 
 from sandia import ai
 from sandia.models import AiSettings, AuditLog
-from sandia.rollback_window import ROLLBACK_WINDOW
+
+ROLLBACK_WINDOW = 600  # the default window
 
 NEW_SUBNET = {"network": "10.9.0.0", "netmask": "255.255.255.0", "range_start": "10.9.0.10", "range_end": "10.9.0.20"}
 

@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Certificates") }} - Sandia{% endblock %}
+{% block content %}
+{% macro cert_line(info) %}{% if info %}{{ info.subject }}{% if info.self_signed %} ({{ _("self-signed") }}){% endif %} &middot; {{ _("{n} days left", n=info.days_left) }}{% else %}-{% endif %}{% endmacro %}
+<h1 class="text-xl font-semibold mb-1 flex items-center gap-2">{{ icon('key', 'w-5 h-5 text-slate-500') }} {{ _("Certificates") }}</h1>
+<p class="text-sm text-slate-500 mb-6 max-w-2xl">{{ _("Optional. Sandia works with its own self-signed certificate, and your browser shows a warning for it. A free Let's Encrypt certificate removes the warning for the web interface and lets DNS-over-TLS and DNS-over-HTTPS clients trust Unbound. Nothing here runs unless you set it up.") }}</p>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800 mb-6 max-w-3xl">
+  <div class="px-5 py-3 flex justify-between gap-4 text-sm"><span class="text-slate-500">{{ _("Web interface") }}</span><span class="text-right">{% if https %}{{ cert_line(gui_cert) }}{% if gui_trusted %} <span class="text-emerald-400">Let's Encrypt</span>{% endif %}{% else %}{{ _("HTTPS is off") }}{% endif %}</span></div>
+  {% if dns_enabled %}<div class="px-5 py-3 flex justify-between gap-4 text-sm"><span class="text-slate-500">{{ _("DNS (DoT and DoH)") }}</span><span class="text-right">{{ cert_line(dns_cert) }}{% if dns_cert and not dns_uses_it %} <span class="text-slate-500">{{ _("not used by Unbound yet") }}</span>{% endif %}</span></div>{% endif %}
+  {% if config.configured %}<div class="px-5 py-3 flex justify-between gap-4 text-sm"><span class="text-slate-500">{{ _("Renews") }}</span><span class="text-right text-slate-300">{{ _("automatically, when {n} days are left", n=renew_days) }}</span></div>{% endif %}
+</section>
+
+{% if config.last_error %}<div class="rounded-md px-3 py-2 mb-4 max-w-3xl text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ config.last_error }}</div>{% endif %}
+
+{% if not available %}
+<div class="rounded-xl border border-slate-800 bg-slate-900 p-5 mb-6 max-w-3xl text-sm text-slate-300">
+  <p class="mb-2">{{ _("To use Let's Encrypt, install the certbot program on this machine, then reload this page:") }}</p>
+  <pre class="rounded-lg bg-slate-950 border border-slate-800 p-3 font-mono text-xs overflow-x-auto">./install.sh --letsencrypt</pre>
+  <p class="text-xs text-slate-500 mt-2">{{ _("Or by hand: apt install certbot python3-certbot-dns-cloudflare python3-certbot-dns-rfc2136") }}</p>
+</div>
+{% endif %}
+
+<form method="post" action="/settings/certificates/issue" class="bg-slate-900 border border-slate-800 rounded-xl p-5 max-w-3xl space-y-5" onsubmit="this.querySelectorAll('button').forEach(b => b.disabled = true); document.getElementById('working').classList.remove('hidden');">{{ csrf_input() }}
+  <div>
+    <label for="names" class="block text-sm font-medium mb-1">{{ _("Host names") }}</label>
+    <input id="names" name="names" value="{{ ', '.join(config.names) }}" placeholder="{{ default_name if '.' in default_name else 'sandia.example.com' }}" class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm font-mono">
+    <p class="text-xs text-slate-500 mt-1">{{ _("The names people will use to reach Sandia or the DNS server, separated by commas. They must be real names in a domain you control. You then open Sandia as https://name:7001.") }}</p>
+  </div>
+
+  <fieldset>
+    <legend class="text-sm font-medium mb-2">{{ _("How Let's Encrypt checks the name") }}</legend>
+    <label class="flex items-start gap-3 mb-2 text-sm"><input type="radio" name="method" value="http" {% if config.method == 'http' %}checked{% endif %} class="mt-1 accent-emerald-500"><span><b>{{ _("Web check") }}</b> <span class="text-slate-400">{{ _("Simplest. The name must point to this machine and port 80 must be reachable from the internet.") }}</span></span></label>
+    <label class="flex items-start gap-3 mb-2 text-sm"><input type="radio" name="method" value="cloudflare" {% if config.method == 'cloudflare' %}checked{% endif %} class="mt-1 accent-emerald-500"><span><b>Cloudflare DNS</b> <span class="text-slate-400">{{ _("For a home or private network. No port is opened; Sandia adds a temporary DNS record with your API token.") }}</span></span></label>
+    <label class="flex items-start gap-3 text-sm"><input type="radio" name="method" value="rfc2136" {% if config.method == 'rfc2136' %}checked{% endif %} class="mt-1 accent-emerald-500"><span><b>{{ _("Your own DNS server (RFC 2136)") }}</b> <span class="text-slate-400">{{ _("For BIND and similar servers that accept signed updates.") }}</span></span></label>
+  </fieldset>
+
+  <div class="rounded-lg border border-slate-800 p-4 space-y-3 text-sm">
+    <p class="text-xs text-slate-500">{{ _("Only for the DNS methods. The secret is saved on this machine in a file only root can read, and never shown again.") }}</p>
+    <div><label for="cloudflare_token" class="block text-slate-400 mb-1">Cloudflare API token {% if saved.cloudflare %}<span class="text-emerald-400">({{ _("saved") }})</span>{% endif %}</label>
+      <input id="cloudflare_token" name="cloudflare_token" type="password" autocomplete="off" placeholder="{{ _('leave empty to keep the saved one') if saved.cloudflare else '' }}" class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 font-mono text-xs">
+      <p class="text-xs text-slate-500 mt-1">{{ _("Create a token with the permission Zone - DNS - Edit for your domain only.") }}</p></div>
+    <div class="grid sm:grid-cols-2 gap-3">
+      <div><label for="rfc2136_server" class="block text-slate-400 mb-1">{{ _("DNS server") }} {% if saved.rfc2136 %}<span class="text-emerald-400">({{ _("saved") }})</span>{% endif %}</label><input id="rfc2136_server" name="rfc2136_server" class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 font-mono text-xs" placeholder="192.168.1.2"></div>
+      <div><label for="rfc2136_port" class="block text-slate-400 mb-1">{{ _("Port") }}</label><input id="rfc2136_port" name="rfc2136_port" value="53" class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 font-mono text-xs"></div>
+      <div><label for="rfc2136_keyname" class="block text-slate-400 mb-1">{{ _("Key name") }}</label><input id="rfc2136_keyname" name="rfc2136_keyname" class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 font-mono text-xs"></div>
+      <div><label for="rfc2136_algorithm" class="block text-slate-400 mb-1">{{ _("Algorithm") }}</label><select id="rfc2136_algorithm" name="rfc2136_algorithm" class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-xs">{% for a in algorithms %}<option>{{ a }}</option>{% endfor %}</select></div>
+      <div class="sm:col-span-2"><label for="rfc2136_secret" class="block text-slate-400 mb-1">{{ _("Key secret") }}</label><input id="rfc2136_secret" name="rfc2136_secret" type="password" autocomplete="off" placeholder="{{ _('leave empty to keep the saved one') if saved.rfc2136 else '' }}" class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 font-mono text-xs"></div>
+    </div>
+  </div>
+
+  <div>
+    <label for="email" class="block text-sm font-medium mb-1">{{ _("Email (optional)") }}</label>
+    <input id="email" name="email" type="email" value="{{ config.email }}" class="w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm">
+    <p class="text-xs text-slate-500 mt-1">{{ _("Only sent to Let's Encrypt, for notices about your account. Leave it empty to register without one.") }}</p>
+  </div>
+
+  <fieldset>
+    <legend class="text-sm font-medium mb-2">{{ _("Use it for") }}</legend>
+    <label class="flex items-center gap-3 mb-1 text-sm"><input type="checkbox" name="use_gui" {% if config.use_gui or not config.configured %}checked{% endif %} class="h-4 w-4 accent-emerald-500">{{ _("The Sandia web interface") }} <span class="text-xs text-slate-500">{{ _("(Sandia restarts for a few seconds)") }}</span></label>
+    {% if dns_enabled %}<label class="flex items-center gap-3 text-sm"><input type="checkbox" name="use_dns" {% if config.use_dns or not config.configured %}checked{% endif %} class="h-4 w-4 accent-emerald-500">{{ _("Unbound DNS-over-TLS and DNS-over-HTTPS") }} <span class="text-xs text-slate-500">{{ _("(shown for review before it is applied)") }}</span></label>{% endif %}
+  </fieldset>
+
+  {% if findings %}
+  <ul class="text-sm space-y-1">
+    {% for level, text in findings %}<li class="flex gap-2"><span class="mt-1.5 w-2 h-2 rounded-full shrink-0 {{ 'bg-red-400' if level == 'bad' else ('bg-amber-400' if level == 'warn' else 'bg-emerald-400') }}"></span><span class="{{ 'text-red-300' if level == 'bad' else 'text-slate-300' }}">{{ text }}</span></li>{% endfor %}
+  </ul>
+  {% endif %}
+
+  <div class="flex flex-wrap items-center gap-3">
+    <button formaction="/settings/certificates/check" class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2" {% if not available %}disabled{% endif %}>{{ icon('check', 'w-4 h-4') }} {{ _("Test first") }}</button>
+    <button class="flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 hover:from-pink-400 hover:to-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2 disabled:opacity-50" {% if not available %}disabled{% endif %}>{{ icon('key', 'w-4 h-4') }} {{ _("Get the certificate") }}</button>
+    <span id="working" class="hidden text-sm text-amber-400">{{ _("Working. This can take up to a minute.") }}</span>
+  </div>
+  <p class="text-xs text-slate-500">{{ _("Test first asks Let's Encrypt's test server and changes nothing. Let's Encrypt limits how many real certificates a name can get each week, so test before you request.") }}</p>
+</form>
+
+{% if config.last_output %}
+<details class="max-w-3xl mt-4 text-sm"><summary class="cursor-pointer text-slate-400">{{ _("Details from the last attempt") }}</summary>
+<pre class="mt-2 rounded-lg bg-slate-950 border border-slate-800 p-3 font-mono text-xs overflow-x-auto whitespace-pre-wrap">{{ config.last_output }}</pre></details>
+{% endif %}
+
+{% if config.configured or can_go_back %}
+<div class="max-w-3xl mt-6 flex flex-wrap gap-3">
+  {% if can_go_back %}<form method="post" action="/settings/certificates/revert" onsubmit="return confirm({{ _('Go back to the previous certificate?') | tojson | forceescape }});">{{ csrf_input() }}<button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Go back to the previous certificate") }}</button></form>{% endif %}
+  {% if config.configured %}<form method="post" action="/settings/certificates/off" onsubmit="return confirm({{ _('Turn off Let\'s Encrypt and use the self-signed certificate again?') | tojson | forceescape }});">{{ csrf_input() }}<button class="flex items-center gap-1.5 bg-red-900 hover:bg-red-800 text-red-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('trash', 'w-4 h-4') }} {{ _("Turn off Let's Encrypt") }}</button></form>{% endif %}
+</div>
+<p class="text-xs text-slate-500 mt-2 max-w-3xl">{{ _("Turning it off removes the saved names and secrets and puts the web interface back on its own certificate. Unbound keeps its current certificate until you change it in DNS Settings.") }}</p>
+{% endif %}
+{% endblock %}

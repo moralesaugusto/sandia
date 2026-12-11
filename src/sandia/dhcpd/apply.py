@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 
+from .. import advanced
 from ..config import Settings
 from .ast import DhcpdConfig
 from .backend import get_backend, live_config_text
@@ -187,6 +188,10 @@ def _backup(settings: Settings, target: ConfigTarget) -> Path | None:
     backup = settings.backup_dir / f"{target.backup_prefix}.{stamp}"
     with target.conf_path.open("rb") as src, backup.open("xb") as dst:
         shutil.copyfileobj(src, dst)
+    keep = advanced.get(settings).backups_kept
+    if keep:
+        for old in sorted(settings.backup_dir.glob(f"{target.backup_prefix}.*"))[:-keep]:
+            old.unlink(missing_ok=True)
     return backup
 
 

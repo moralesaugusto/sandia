@@ -11,6 +11,7 @@ from itertools import pairwise
 
 from sqlmodel import Session, col, select
 
+from .. import advanced
 from ..models import DnsStatSample
 from . import retention, speed
 from .ctrl import UnboundControlError, run_control
@@ -200,7 +201,7 @@ def history(session: Session, since: float, buckets: int = 48) -> list[dict]:
 
 
 async def sample_forever(settings, engine) -> None:
-    """Background task: one sample every SAMPLE_INTERVAL seconds."""
+    """Background task: one sample every few seconds (an Advanced option, a minute by default)."""
     while True:
         try:
             stats = await read_stats(settings)
@@ -210,4 +211,4 @@ async def sample_forever(settings, engine) -> None:
                 speed.record_speeds(session, await speed.read_speeds(settings), int(time.time()), keep)
         except UnboundControlError:
             pass  # Unbound is down or not installed; the Overview page says so
-        await asyncio.sleep(SAMPLE_INTERVAL)
+        await asyncio.sleep(advanced.get(settings).sample_seconds)

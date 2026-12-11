@@ -1,6 +1,8 @@
+{% from "base.html" import icon with context %}
 {% set colors = {"ok": "emerald", "warning": "amber", "critical": "red"} %}
 <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
-  <h2 class="font-semibold text-sm mb-2">{{ _("Health") }}</h2>
+  {% set worst = "critical" if findings | selectattr("status", "equalto", "critical") | list else ("warning" if findings | selectattr("status", "equalto", "warning") | list else "ok") %}
+  <h2 class="font-semibold text-sm flex items-center gap-2 mb-2">{{ icon("warning" if worst != "ok" else "check", "w-4 h-4 text-" ~ colors[worst] ~ "-400") }}{{ _("Health") }}</h2>
   <div class="grid md:grid-cols-2 gap-x-6 gap-y-1.5 text-sm">
     {% for f in findings %}
     <div class="flex items-start gap-2"><span class="w-2.5 h-2.5 rounded-full bg-{{ colors[f.status] }}-500 shrink-0 mt-1.5"></span>

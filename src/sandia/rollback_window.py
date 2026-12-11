@@ -9,11 +9,10 @@ import json
 import time
 from dataclasses import asdict, dataclass
 
+from . import advanced
 from .config import Settings
 from .dhcpd.backend import file_sha
 from .dns.target import target_for
-
-ROLLBACK_WINDOW = 600
 
 
 @dataclass
@@ -24,10 +23,11 @@ class LastApply:
     action: str
     installed_sha: str
     target: str = "dhcp"
+    window: int = 600  # seconds, as chosen when it was applied
 
     @property
     def minutes_left(self) -> int:
-        return max(1, round((self.applied_at + ROLLBACK_WINDOW - time.time()) / 60))
+        return max(1, round((self.applied_at + self.window - time.time()) / 60))
 
 
 def _last_apply_path(settings: Settings, target: str):
@@ -40,7 +40,8 @@ def _sha(settings: Settings, target: str) -> str:
 
 def record_apply(settings: Settings, backup: str, username: str, action: str, target: str = "dhcp") -> None:
     record = LastApply(
-        backup=backup, applied_at=time.time(), username=username, action=action, installed_sha=_sha(settings, target), target=target
+        backup=backup, applied_at=time.time(), username=username, action=action, installed_sha=_sha(settings, target), target=target,
+        window=advanced.get(settings).rollback_seconds,
     )
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     _last_apply_path(settings, target).write_text(json.dumps(asdict(record)))
@@ -58,7 +59,7 @@ def rollback_offer(settings: Settings, target: str = "dhcp") -> LastApply | None
     if not path.is_file():
         return None
     record = LastApply(**json.loads(path.read_text()))
-    if record.applied_at < time.time() - ROLLBACK_WINDOW or record.installed_sha != _sha(settings, target):
+    if record.applied_at < time.time() - record.window or record.installed_sha != _sha(settings, target):
         return None
     if not (settings.backup_dir / record.backup).is_file():
         return None

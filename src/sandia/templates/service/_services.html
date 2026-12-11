@@ -1,0 +1,22 @@
+{% from "base.html" import icon with context %}
+{% for svc in services %}
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-6 mb-6">
+  <div class="flex items-center justify-between mb-4">
+    <h2 class="font-semibold flex items-center gap-2"><span class="w-1 h-4 rounded-full {{ 'bg-pink-400' if svc.tone == 'pink' else 'bg-emerald-400' }}"></span>{{ svc.kind }} <span class="font-mono text-slate-400 font-normal">{{ svc.name }}</span></h2>
+    <a href="{{ svc.diagnostics }}" class="flex items-center gap-1.5 text-sm text-slate-300 hover:underline">{{ icon('diagnose', 'w-4 h-4') }} {{ _("Run diagnostics") if svc.kind == 'DHCP' else _("DNS overview") }}</a>
+  </div>
+  {% with status=svc.status, enabled=svc.enabled %}{% include "service/_status.html" %}{% endwith %}
+  {% if user.role in ('admin', 'operator') %}
+  <div class="flex gap-3 mt-5">
+    <form method="post" action="{{ svc.prefix }}/restart">{{ csrf_input() }}
+      <button class="flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 hover:from-pink-400 hover:to-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Restart") }}</button>
+    </form>
+    {% if user.role == 'admin' %}
+    <form method="post" action="{{ svc.prefix }}/{{ 'disable' if svc.enabled else 'enable' }}">{{ csrf_input() }}
+      <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('power', 'w-4 h-4') }} {{ _("Disable at boot") if svc.enabled else _("Enable at boot") }}</button>
+    </form>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endfor %}

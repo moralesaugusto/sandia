@@ -6,6 +6,8 @@ from ..audit import log_action
 from ..config import Settings, get_settings
 from ..db import get_session
 from ..dhcpd import apply as apply_module
+from ..dhcpd.apply import service_is_enabled, service_status
+from ..dns.target import dns_target
 from ..i18n import _
 from ..models import User
 from ..rendering import render, set_flash
@@ -14,15 +16,42 @@ from ..security import require_login, require_role
 router = APIRouter()
 
 
+async def _services(settings: Settings) -> list[dict]:
+    """The DHCP service, and the DNS service when Unbound is managed."""
+    services = [
+        {
+            "name": settings.service_name,
+            "prefix": "/service",
+            "tone": "emerald",
+            "status": await apply_module.service_status(settings),
+            "enabled": await apply_module.service_is_enabled(settings),
+            "kind": "DHCP",
+            "diagnostics": "/diagnostics/server",
+        }
+    ]
+    if settings.dns_enabled:
+        target = dns_target(settings)
+        services.append(
+            {
+                "name": settings.unbound_service_name,
+                "prefix": "/dns/service",
+                "tone": "pink",
+                "status": await service_status(settings, target),
+                "enabled": await service_is_enabled(settings, target),
+                "kind": "DNS",
+                "diagnostics": "/dns",
+            }
+        )
+    return services
+
+
 @router.get("/service")
 async def service_page(
     request: Request,
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
-    status = await apply_module.service_status(settings)
-    enabled = await apply_module.service_is_enabled(settings)
-    return render(request, "service/index.html", user=user, status=status, enabled=enabled, service_name=settings.service_name)
+    return render(request, "service/index.html", user=user, services=await _services(settings))
 
 
 @router.get("/service/status")
@@ -31,9 +60,7 @@ async def service_status_partial(
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
-    status = await apply_module.service_status(settings)
-    enabled = await apply_module.service_is_enabled(settings)
-    return render(request, "service/_status.html", user=user, status=status, enabled=enabled)
+    return render(request, "service/_services.html", user=user, services=await _services(settings))
 
 
 @router.post("/service/restart")

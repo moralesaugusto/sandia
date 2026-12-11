@@ -342,6 +342,7 @@ them explicitly always wins.
 | `SANDIA_INTERFACES_CONF` | `/etc/default/isc-dhcp-server` | Legacy ISC only: the `INTERFACESv4` defaults file. |
 | `SANDIA_DATA_DIR` | `/var/lib/sandia` | Where the app keeps its own state: SQLite DB, staged config drafts, session secret, and the TLS cert/key (under `tls/`). |
 | `SANDIA_BACKUP_DIR` | `/var/backups/sandia` | Timestamped config backups, one taken automatically before every applied change. |
+| `SANDIA_CERTBOT` | `certbot` | The certbot command used by the optional Let's Encrypt page. |
 | `SANDIA_DUMMY_DATA` | `0` (disabled) | Same as `--dummy` - set to `1` to explore the UI with synthetic data. **Testing only.** |
 
 ## How real config changes and service control work
@@ -692,6 +693,21 @@ manual `openssl` step needed. The cert and key live at
   hand in normal operation: if either file is missing, the app treats the
   pair as absent and regenerates both together (so you never end up with a
   mismatched cert/key).
+- **Let's Encrypt (optional).** Advanced Settings > Certificates can get a
+  trusted certificate for the web interface, for Unbound's DNS-over-TLS and
+  DNS-over-HTTPS, or both. It is off until you use it, and Sandia keeps its
+  self-signed certificate if you never do. It needs `certbot`
+  (`./install.sh --letsencrypt`) and a real host name in a domain you
+  control. Pick how Let's Encrypt checks the name: the web check (port 80
+  must be reachable from the internet), or a DNS check through Cloudflare or
+  an RFC 2136 server, which works on a private network. Use **Test first**
+  before requesting. After issuing, open Sandia by that name
+  (`https://name:7001`); an IP address still shows the warning. Renewal is
+  automatic when 30 days are left. If the new certificate does not load or
+  does not answer after the restart, the web interface goes back to the
+  previous one by itself; Unbound's files are restored if it does not accept
+  them; **Go back to the previous certificate** does it by hand. The DNS API
+  secret is kept in `<SANDIA_DATA_DIR>/letsencrypt/` (mode 0600).
 - **To trust the certificate instead of clicking through the browser
   warning**, import `<SANDIA_DATA_DIR>/tls/cert.pem` into your OS or
   browser's trusted certificate store.

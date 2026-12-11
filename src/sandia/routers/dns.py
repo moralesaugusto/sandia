@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session, delete
 
-from .. import oui_cache
+from .. import advanced, oui_cache
 from ..audit import log_action
 from ..config import Settings, get_settings
 from ..config_store import load_live_config
@@ -17,7 +17,6 @@ from ..dhcpd.apply import (
     disable_service,
     enable_service,
     restart_service,
-    service_is_enabled,
     service_status,
     validate_text,
 )
@@ -56,8 +55,7 @@ from ..rendering import render, set_flash
 from ..security import require_login, require_role
 from ..vendors import lookup_vendor
 
-PAGE_SIZES = (50, 100, 250, 500)
-DEFAULT_PAGE_SIZE = 250
+PAGE_SIZES = advanced.CHOICES["page_size"]
 PERIODS = {"15m": 900, "1h": 3600, "24h": 86400, "7d": 7 * 86400}
 
 
@@ -231,9 +229,9 @@ def _query_context(
     since: str = "",
     until: str = "",
     page: int = 1,
-    per: int = DEFAULT_PAGE_SIZE,
+    per: int = 0,
 ) -> dict:
-    per = per if per in PAGE_SIZES else DEFAULT_PAGE_SIZE
+    per = per if per in PAGE_SIZES else advanced.get(settings).page_size  # 0 or unknown: the saved default
     start, end = _window(last, since, until)
     queries, unavailable = load_dns_queries(settings, start, end)
     macs = client_macs(settings)
@@ -301,7 +299,7 @@ async def query_log(
     since: str = "",
     until: str = "",
     page: int = 1,
-    per: int = DEFAULT_PAGE_SIZE,
+    per: int = 0,
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
@@ -334,7 +332,7 @@ async def query_table(
     since: str = "",
     until: str = "",
     page: int = 1,
-    per: int = DEFAULT_PAGE_SIZE,
+    per: int = 0,
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
@@ -1274,40 +1272,7 @@ async def service_action(
         else _("{action} failed: {error}", action=action, error=result.stderr),
         kind="success" if result.ok else "error",
     )
-    return RedirectResponse("/dns/service", status_code=303)
-
-
-@router.get("/service")
-async def service_page(
-    request: Request,
-    user: User = Depends(require_login),
-    settings: Settings = Depends(get_settings),
-):
-    target = dns_target(settings)
-    return render(
-        request,
-        "dns/service.html",
-        user=user,
-        status=await service_status(settings, target),
-        enabled=await service_is_enabled(settings, target),
-        service_name=settings.unbound_service_name,
-    )
-
-
-@router.get("/service/status")
-async def service_status_partial(
-    request: Request,
-    user: User = Depends(require_login),
-    settings: Settings = Depends(get_settings),
-):
-    target = dns_target(settings)
-    return render(
-        request,
-        "service/_status.html",
-        user=user,
-        status=await service_status(settings, target),
-        enabled=await service_is_enabled(settings, target),
-    )
+    return RedirectResponse("/service", status_code=303)
 
 
 @router.get("/raw")

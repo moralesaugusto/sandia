@@ -900,17 +900,17 @@ def test_sidebar_groups_reservations_leases_and_interfaces_under_dhcp(dns_settin
 def test_advanced_settings_has_both_raw_configs_and_both_services(dns_settings, viewer_client, app):
     _loose, groups = _menu(viewer_client.get("/").text)
     advanced = groups["Advanced Settings"]
-    for href in ("/config/raw", "/dns/raw", "/service", "/dns/service", "/backups"):
+    for href in ("/config/raw", "/dns/raw", "/service", "/backups"):
         assert f'href="{href}"' in advanced
-    assert "DNS Service" in advanced and "DNS Raw Config" in advanced
+    assert "Service Status" in advanced and "DNS Raw Config" in advanced and "DNS Service" not in advanced
     assert 'href="/dns/raw"' not in groups["DNS"]  # moved out of the DNS group
     app.state.settings.dns_enabled = False
     _loose, groups = _menu(viewer_client.get("/").text)
-    assert "/dns/service" not in groups["Advanced Settings"] and "/dns/raw" not in groups["Advanced Settings"]  # no Unbound, no Unbound entries
+    assert "/dns/raw" not in groups["Advanced Settings"]  # no Unbound, no Unbound entries
 
 
-def test_unbound_service_status_lives_on_its_own_page_not_in_dns_settings(dns_settings, viewer_client, monkeypatch):
-    from sandia.routers import dns as dns_router
+def test_service_status_page_shows_dhcp_and_dns_together(dns_settings, viewer_client, monkeypatch):
+    from sandia.routers import service as service_router
 
     async def active(settings, target=None):
         return "active"
@@ -918,19 +918,24 @@ def test_unbound_service_status_lives_on_its_own_page_not_in_dns_settings(dns_se
     async def enabled(settings, target=None):
         return True
 
-    monkeypatch.setattr(dns_router, "service_status", active)
-    monkeypatch.setattr(dns_router, "service_is_enabled", enabled)
-    page = viewer_client.get("/dns/service").text
-    assert "enabled at boot" in page and "active" in page and 'action="/dns/service/restart"' not in page  # a viewer sees the status only
-    assert "enabled at boot" in viewer_client.get("/dns/service/status").text
-    assert 'action="/dns/service/restart"' not in viewer_client.get("/dns/settings").text  # it is not on the settings page any more
+    monkeypatch.setattr(service_router, "service_status", active)
+    monkeypatch.setattr(service_router, "service_is_enabled", enabled)
+    page = viewer_client.get("/service").text
+    assert "Service Status" in page and "DHCP" in page and dns_settings.unbound_service_name in page
+    assert 'action="/service/restart"' not in page and 'action="/dns/service/restart"' not in page  # a viewer sees the status only
+    assert dns_settings.unbound_service_name in viewer_client.get("/service/status").text
+    assert 'action="/dns/service/restart"' not in viewer_client.get("/dns/settings").text  # not on the settings page
     admin = make_client(viewer_client.app)
     login(admin, "admin", "admin-pass-123")
-    page = admin.get("/dns/service").text
-    assert 'action="/dns/service/restart"' in page and 'action="/dns/service/disable"' in page
-    assert 'action="/dns/service/restart"' not in admin.get("/dns/settings").text
+    page = admin.get("/service").text
+    for action in ('action="/service/restart"', 'action="/service/disable"', 'action="/dns/service/restart"', 'action="/dns/service/disable"'):
+        assert action in page
     done = admin.post("/dns/service/restart")
-    assert done.status_code == 303 and done.headers["location"] == "/dns/service"
+    assert done.status_code == 303 and done.headers["location"] == "/service"
+
+
+def test_service_status_page_has_no_dns_card_without_dns(viewer_client):
+    assert "/dns/service" not in viewer_client.get("/service").text
 
 
 def test_sidebar_search_finds_pages_and_settings_not_data(dns_settings, admin_client):
@@ -964,3 +969,13 @@ def test_about_page_describes_unbound_and_where_its_data_comes_from(dns_settings
 
 def test_about_page_has_no_unbound_section_without_dns(viewer_client):
     assert "Unbound version" not in viewer_client.get("/about").text
+
+
+def test_dns_overview_panels_carry_icons(dns_settings, viewer_client):
+    import re
+
+    page = viewer_client.get("/dns").text
+    headings = re.findall(r'<h2 class="font-semibold text-sm flex items-center gap-2[^"]*">(.*?)</h2>', page, re.DOTALL)
+    assert len(headings) >= 5  # speed, top lists, resolve a name and the others
+    assert all(h.lstrip().startswith("<svg") for h in headings)  # the icon comes before the title
+    assert re.search(r"<svg.*?</svg>\s*Health", viewer_client.get("/dns/health").text, re.DOTALL)

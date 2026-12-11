@@ -45,8 +45,16 @@ def cert_paths(settings: Settings) -> tuple[Path, Path]:
 
 def read_cert(path: Path) -> CertInfo | None:
     try:
-        cert = x509.load_pem_x509_certificate(path.read_bytes())
-    except (OSError, ValueError):
+        return parse_cert(path.read_bytes())
+    except OSError:
+        return None
+
+
+def parse_cert(pem: bytes) -> CertInfo | None:
+    """The details of the first certificate in a PEM, or None if unreadable."""
+    try:
+        cert = x509.load_pem_x509_certificate(pem)
+    except ValueError:
         return None
     try:
         san = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
