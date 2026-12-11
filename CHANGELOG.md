@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here.
 
+## 1.5.1
+
+### Changed
+- `install.sh` now asks before installing the systemd service (default yes). `--service` and `--no-service` skip the question. Declining leaves Sandia installed and explains how to run it and how to add the service later.
+- `sandia --install-service` keeps a different existing `sandia.service` as `sandia.service.bak` instead of silently overwriting it, and says to re-add `Environment=` lines with `systemctl edit sandia`.
+- `install.sh` stops with a message if another process already holds port 7001, and its health check now also requires the service to be active, so a leftover Sandia process can no longer make a failed install look successful.
+- Version bumped to 1.5.1.
+
 ## 1.5.0
 
 ### Added

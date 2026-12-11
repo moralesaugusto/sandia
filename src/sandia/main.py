@@ -204,7 +204,13 @@ def _install_service(executable: Path, unit_path: Path = SERVICE_UNIT) -> None:
     if not Path("/run/systemd/system").is_dir():
         print("systemd is not running on this machine; cannot install a service.", file=sys.stderr)
         sys.exit(1)
-    unit_path.write_text(_service_unit_text(executable))
+    text = _service_unit_text(executable)
+    if unit_path.exists() and unit_path.read_text() != text:
+        backup = unit_path.with_name(unit_path.name + ".bak")
+        unit_path.replace(backup)
+        print(f"{unit_path} already existed and differed; kept the old one as {backup}.")
+        print("Settings such as Environment= lines are not carried over; re-add them with: systemctl edit sandia")
+    unit_path.write_text(text)
     subprocess.run(["systemctl", "daemon-reload"], check=True)
     subprocess.run(["systemctl", "enable", "--now", "sandia.service"], check=True)
     print(f"Installed {unit_path}; Sandia now starts at boot. Logs: journalctl -u sandia")

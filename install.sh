@@ -68,6 +68,16 @@ MSG
 fi
 
 step "Installing and starting the sandia systemd service"
+# Something other than our own service already on the port would make the new
+# service crash-loop, and the health check below would wrongly pass against it.
+mainpid=$(systemctl show -p MainPID --value sandia 2>/dev/null || echo 0)
+other=$(ss -ltnpH 'sport = :7001' | grep -v "pid=$mainpid," || true)
+if [ -n "$other" ]; then
+    echo "Port 7001 is already in use by another process (an earlier Sandia run?):" >&2
+    echo "$other" >&2
+    echo "Stop it (kill the pid above), then run this script again." >&2
+    exit 1
+fi
 "$dir/.venv/bin/sandia" --install-service
 systemctl restart sandia
 
@@ -75,7 +85,8 @@ for _ in $(seq 20); do
     curl -ksf -o /dev/null https://127.0.0.1:7001/login && break
     sleep 1
 done
-curl -ksf -o /dev/null https://127.0.0.1:7001/login || { journalctl -u sandia -n 20 --no-pager >&2; echo "Sandia did not start." >&2; exit 1; }
+sleep 2
+systemctl is-active --quiet sandia && curl -ksf -o /dev/null https://127.0.0.1:7001/login || { journalctl -u sandia -n 20 --no-pager >&2; echo "Sandia did not start." >&2; exit 1; }
 
 ip=$(hostname -I | awk '{print $1}')
 cat <<MSG

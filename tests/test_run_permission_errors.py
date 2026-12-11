@@ -156,3 +156,19 @@ def test_post_quantum_check_follows_openssl_version(monkeypatch):
     assert not main.post_quantum_tls_available()
     monkeypatch.setattr(main.ssl, "OPENSSL_VERSION_INFO", (3, 5, 1, 0, 0))
     assert main.post_quantum_tls_available()
+
+
+def test_install_service_keeps_a_different_existing_unit(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setattr("subprocess.run", lambda cmd, check: None)
+    unit = tmp_path / "sandia.service"
+    unit.write_text("[Service]\nEnvironment=SANDIA_PORT=8443\n")
+
+    main._install_service(tmp_path / "sandia", unit)
+
+    assert "SANDIA_PORT=8443" in (tmp_path / "sandia.service.bak").read_text()
+    assert "ExecStart=" in unit.read_text()
+    assert "kept the old one" in capsys.readouterr().out
+
+    main._install_service(tmp_path / "sandia", unit)  # identical now: no new backup message
+    assert "kept the old one" not in capsys.readouterr().out

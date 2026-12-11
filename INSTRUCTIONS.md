@@ -138,7 +138,10 @@ service.
   (`install.sh` asks whether to set this up): as root run `.venv/bin/sandia --install-service` (any systemd distribution,
   including Debian and Ubuntu). It writes `/etc/systemd/system/sandia.service`
   (`ExecStart=<that sandia binary>`, `Restart=on-failure`) and enables and
-  starts it. Re-run it after moving the checkout. To pass `SANDIA_*`
+  starts it. If a different `sandia.service` already exists it is kept as
+  `sandia.service.bak` (re-add any `Environment=` lines with `systemctl edit sandia`).
+  `install.sh` also stops with a message if another process already holds port 7001.
+  Re-run it after moving the checkout. To pass `SANDIA_*`
   settings, use `systemctl edit sandia` and add `Environment=` lines.
 - The browser needs internet: pages load Tailwind, htmx and the Inter font from CDNs.
 - The generated admin password is in `/var/lib/sandia/initial-admin-password`
