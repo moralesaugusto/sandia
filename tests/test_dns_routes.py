@@ -674,3 +674,16 @@ def test_an_existing_install_is_offered_the_two_adguard_lists_switched_off_until
     submit(admin_client, "/dns/blocklists/delete", data={"name": "adaway-default-blocklist.rpz.sandia"})
     assert [b.name for b in _live(dns_settings).blocklists] == [first]
     assert "filter_2.txt" not in admin_client.get("/dns/blocklists").text  # removed means removed
+
+
+def test_a_reservation_supplies_the_mac_and_vendor_for_a_client_without_a_lease(dns_settings, viewer_client, tmp_path):
+    _log_with_client(dns_settings, tmp_path)
+    dns_settings.dns_log_path.write_text(dns_settings.dns_log_path.read_text().replace("192.168.1.50", "192.168.1.88"))  # no lease for it
+    dns_settings.dhcpd_conf_path.write_text(
+        "subnet 192.168.1.0 netmask 255.255.255.0 { range 192.168.1.100 192.168.1.150; }\n"
+        "host printer { hardware ethernet ac:de:48:12:34:99; fixed-address 192.168.1.88; }\n"
+        "host by-name { hardware ethernet aa:bb:cc:00:00:01; fixed-address printer.example; }\n"
+    )
+    page = viewer_client.get("/dns/queries").text
+    assert "ac:de:48:12:34:99" in page and "Apple" in page
+    assert "aa:bb:cc:00:00:01" not in page  # a host name is not an address to match

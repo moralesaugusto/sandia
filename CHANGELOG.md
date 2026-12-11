@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Added
+- The DNS query log and overview show the MAC address and vendor of clients that have a DHCP reservation, even without a lease on record.
+
 ## 1.6.0
 
 ### Added

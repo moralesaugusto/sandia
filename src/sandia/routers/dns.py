@@ -1,3 +1,4 @@
+import ipaddress
 import re
 import time
 from pathlib import Path
@@ -9,6 +10,7 @@ from sqlmodel import Session, delete
 from .. import oui_cache
 from ..audit import log_action
 from ..config import Settings, get_settings
+from ..config_store import load_live_config
 from ..db import get_session
 from ..dhcpd.apply import (
     disable_service,
@@ -115,10 +117,30 @@ def _client_names(settings: Settings) -> dict[str, str]:
     }
 
 
+def _reserved_macs(settings: Settings) -> dict[str, str]:
+    """Reserved address -> MAC, so a client with a fixed address shows its MAC
+    and vendor even when its lease is not in the lease files."""
+    try:
+        hosts = load_live_config(settings).all_hosts
+    except (ParseError, OSError, ValueError):
+        return {}
+    reserved = {}
+    for host in hosts:
+        ip, mac = host.fixed_address, host.mac
+        if ip and mac:
+            try:
+                reserved[str(ipaddress.ip_address(ip))] = mac
+            except ValueError:  # a host name, not an address
+                continue
+    return reserved
+
+
 def _client_macs(settings: Settings) -> dict[str, str]:
-    """Client address -> MAC, from the lease history (oldest first) overridden
-    by the current leases. A client with no lease has no known MAC."""
-    macs = leasesync.macs(settings)  # copied from another host, lowest priority
+    """Client address -> MAC: the DHCP reservations (lowest priority), the
+    leases copied from another host, the lease history (oldest first), then
+    the current leases. A client with none of these has no known MAC."""
+    macs = _reserved_macs(settings)
+    macs.update(leasesync.macs(settings))
     macs.update({lease.ip: lease.mac for lease in load_lease_records(settings) if lease.mac})
     macs.update({lease.ip: lease.mac for lease in load_current_leases(settings) if lease.mac})
     return macs
