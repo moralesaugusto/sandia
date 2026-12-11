@@ -595,3 +595,12 @@ def test_upstream_selection_mode_sets_the_fastest_server_share(dns_settings, adm
     assert '<option value="fastest" selected' in admin_client.get("/dns/settings").text
     submit(admin_client, "/dns/settings", data={**BASE_SETTINGS, "upstream_mode": "spread"})
     assert "fast-server-permil" not in dns_settings.unbound_conf_path.read_text()
+
+
+def test_a_made_up_mac_is_labelled_private_and_a_real_one_is_not():
+    from sandia.vendors import lookup_vendor
+
+    assert lookup_vendor("12:1b:55:f2:25:bc") == "Private (randomized MAC)"  # locally administered bit set
+    assert lookup_vendor("ac:de:48:11:22:33") == "Apple"  # a registered vendor wins
+    assert lookup_vendor("ff:ff:ff:ff:ff:ff") is None  # broadcast is not a device address
+    assert lookup_vendor("00:00:5e:00:00:01") != "Private (randomized MAC)"  # globally administered

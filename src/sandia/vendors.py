@@ -12,6 +12,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import oui_cache
+from .i18n import _
 
 _data_dir: Path | None = None
 
@@ -150,5 +151,14 @@ def lookup_vendor(mac: str | None) -> str | None:
         return _OUI_PREFIXES[prefix3]
 
     if _data_dir is not None:
-        return oui_cache.lookup(_data_dir, prefix3)
+        found = oui_cache.lookup(_data_dir, prefix3)
+        if found:
+            return found
+    # A set "locally administered" bit means the address was made up by the
+    # device (a phone's private Wi-Fi address, for example), not by a vendor.
+    try:
+        if int(parts[0], 16) & 0b11 == 0b10:  # locally administered, and not a multicast or broadcast address
+            return _("Private (randomized MAC)")
+    except ValueError:
+        pass
     return None

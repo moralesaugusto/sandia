@@ -1134,4 +1134,5 @@ ES: dict[str, str] = {
     "Unbound sends each query to one upstream, not to several at once, and tries another if it does not answer. It cannot query upstreams in parallel. Preferring the fastest sends most queries to the three fastest.": "Unbound envía cada consulta a un solo upstream, no a varios a la vez, y prueba otro si no responde. No puede consultar varios en paralelo. Preferir los más rápidos envía la mayoría de las consultas a los tres más rápidos.",
     "Share of queries sent to the fastest upstreams (per mille)": "Proporción de consultas enviadas a los upstreams más rápidos (por mil)",
     "Set on the Upstream resolvers card.": "Se define en la tarjeta de servidores upstream.",
+    "Private (randomized MAC)": "Privada (MAC aleatoria)",
 }
