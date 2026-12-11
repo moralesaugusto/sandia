@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 1.6.1
 
 ### Added
 - The DNS query log and overview show the MAC address and vendor of clients that have a DHCP reservation, even without a lease on record.
@@ -14,6 +14,9 @@ All notable changes to this project are documented here.
 - Wall of Shame: a DNS part below the abandoned leases with the most blocked clients, the chattiest clients, the same name asked again and again by one client, and the clients with the most failed lookups (NXDOMAIN, SERVFAIL, REFUSED). Plain counts from the query log for the same 24 hours, 7 days or all available, each count linking to the matching queries.
 - Sidebar: Reservations, Leases and Interfaces are grouped under a new DHCP menu. Advanced Settings gains DNS Raw Config and DNS Service (the Unbound status, restart and enable at boot, moved from DNS > Settings); the existing entries are now called DHCP Raw Config and DHCP Service.
 - The Dashboard says it is a front end for Kea DHCPv4 and the Unbound resolver; the backend badge beside the logo in the sidebar is gone.
+
+### Changed
+- Version bumped to 1.6.1.
 
 ## 1.6.0
 
