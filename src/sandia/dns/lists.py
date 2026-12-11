@@ -26,7 +26,7 @@ from ..config import Settings
 from ..dhcpd.parser import ParseError
 from .adguard import build_zone, parse_list
 from .ctrl import UnboundControlError, run_control
-from .model import DEFAULT_LISTS, LIST_FILE_PREFIX, ZONE_SUFFIX
+from .model import DEFAULT_LISTS, LIST_FILE_PREFIX, ZONE_SUFFIX, Blocklist
 
 log = logging.getLogger(__name__)
 MAX_BYTES = 64 * 1024 * 1024
@@ -57,6 +57,7 @@ class ListInfo:
 class ListState:
     schedule: str = "off"
     lists: dict[str, ListInfo] = field(default_factory=dict)
+    dismissed: list[str] = field(default_factory=list)  # default lists the user removed
 
 
 def _state_path(settings: Settings) -> Path:
@@ -64,24 +65,45 @@ def _state_path(settings: Settings) -> Path:
 
 
 def load_state(settings: Settings) -> ListState:
-    if not _state_path(settings).exists():
-        return ListState(lists={slug: ListInfo(title, url) for slug, (title, url) in DEFAULT_LISTS.items()})
+    """The saved state, plus the default lists the user has not removed."""
     try:
         raw = json.loads(_state_path(settings).read_text())
         schedule = raw.get("schedule", "off")
-        return ListState(
+        state = ListState(
             schedule if schedule in SCHEDULES else "off",
             {slug: ListInfo(**info) for slug, info in raw.get("lists", {}).items()},
+            [str(slug) for slug in raw.get("dismissed", [])],
         )
     except (OSError, ValueError, TypeError):
-        return ListState()
+        state = ListState()
+    for slug, (title, url) in DEFAULT_LISTS.items():
+        if slug not in state.dismissed:
+            state.lists.setdefault(slug, ListInfo(title, url))
+    return state
+
+
+def offer_defaults(settings: Settings, config) -> None:
+    """Adds the default lists, switched off, to a configuration that lacks them
+    (an install from before they existed) unless the user removed them."""
+    dismissed = load_state(settings).dismissed
+    present = {b.name for b in config.blocklists}
+    for slug in DEFAULT_LISTS:
+        if slug not in dismissed and slug + ZONE_SUFFIX not in present:
+            config.blocklists.append(Blocklist(slug + ZONE_SUFFIX, "", managed=True, enabled=False))
+
+
+def dismiss_default(settings: Settings, slug: str) -> None:
+    if slug in DEFAULT_LISTS:
+        state = load_state(settings)
+        state.dismissed = sorted({*state.dismissed, slug})
+        save_state(settings, state)
 
 
 def save_state(settings: Settings, state: ListState) -> None:
     path = _state_path(settings)
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_suffix(".tmp")
-    temp.write_text(json.dumps({"schedule": state.schedule, "lists": {k: asdict(v) for k, v in state.lists.items()}}, indent=1))
+    temp.write_text(json.dumps({"schedule": state.schedule, "lists": {k: asdict(v) for k, v in state.lists.items()}, "dismissed": state.dismissed}, indent=1))
     temp.replace(path)
 
 

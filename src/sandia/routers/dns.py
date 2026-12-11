@@ -74,7 +74,9 @@ def _live_text(settings: Settings) -> str:
 
 def _load(settings: Settings) -> DnsConfig:
     text = _live_text(settings)
-    return parse_dns_config(text) if text.strip() else DnsConfig()
+    config = parse_dns_config(text) if text.strip() else DnsConfig()
+    lists.offer_defaults(settings, config)
+    return config
 
 
 def _propose(
@@ -783,6 +785,7 @@ async def blocklist_delete(
 ):
     config = _load(settings)
     config.blocklists = [b for b in config.blocklists if b.name != name]
+    lists.dismiss_default(settings, name.removesuffix(ZONE_SUFFIX))  # a removed default list is not offered again
     return _propose(
         request,
         session,

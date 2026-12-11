@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+- The AdGuard DNS filter and AdAway default lists are now also offered, switched off with an on/off switch, on installs that already had a DNS configuration. Switching one on downloads it first. A list you remove is not offered again.
+
 ## 1.6.0
 
 ### Added

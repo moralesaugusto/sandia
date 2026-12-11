@@ -9,7 +9,7 @@ from sqlmodel import Session, select
 from sandia.dhcpd import apply as apply_module
 from sandia.dns.config_file import parse_dns_config, render_dns_config
 from sandia.dns.lists import ListState, save_state
-from sandia.dns.model import DnsConfig
+from sandia.dns.model import DEFAULT_LISTS, DnsConfig
 from sandia.models import AuditLog
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -25,7 +25,7 @@ def dns_settings(settings, tmp_path):
     # An existing, locked-down install: loopback only and no lists (the fresh-install defaults are open).
     config = DnsConfig(listen=["127.0.0.1"], access=[("127.0.0.0/8", "allow")], rules=["||tracker.example^"], blocklists=[])
     settings.unbound_conf_path.write_text(render_dns_config(config))
-    save_state(settings, ListState())
+    save_state(settings, ListState(dismissed=list(DEFAULT_LISTS)))  # the default lists are tested on their own
     settings.unbound_tls_dir = folder
     settings.unbound_control_socket = folder / "control"
     # The fixture's lines have no year; date them two days ago so they are inside the
@@ -660,3 +660,17 @@ def test_query_log_filters_by_vendor_client_and_answer_from_what_the_log_holds(d
     assert pick(status="noerror") == ["nas.example"] and pick(status="nxdomain") == []
     page = viewer_client.get("/dns/queries").text
     assert 'name="client"' in page and 'name="vendor"' in page and "192.168.1.50" in page and "All vendors" in page
+
+
+def test_an_existing_install_is_offered_the_two_adguard_lists_switched_off_until_removed(dns_settings, admin_client, list_source):
+    save_state(dns_settings, ListState())  # an install from before the default lists existed: none dismissed
+    page = admin_client.get("/dns/blocklists").text
+    assert "filter_1.txt" in page and "filter_2.txt" in page and page.count("Disabled") == 2
+    assert page.count('role="switch"') == 2 and 'aria-checked="false"' in page and list_source["calls"] == 0
+    first = "adguard-dns-filter.rpz.sandia"
+    submit(admin_client, "/dns/blocklists/toggle", data={"name": first})  # switching one on downloads it first
+    assert sorted((b.name, b.enabled) for b in _live(dns_settings).blocklists) == [("adaway-default-blocklist.rpz.sandia", False), (first, True)]
+    assert list_source["calls"] == 1
+    submit(admin_client, "/dns/blocklists/delete", data={"name": "adaway-default-blocklist.rpz.sandia"})
+    assert [b.name for b in _live(dns_settings).blocklists] == [first]
+    assert "filter_2.txt" not in admin_client.get("/dns/blocklists").text  # removed means removed

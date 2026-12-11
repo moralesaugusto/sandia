@@ -2,7 +2,7 @@
 from sandia.dns import lists
 from sandia.dns.adguard import build_zone, parse_list
 from sandia.dns.config_file import parse_dns_config, render_dns_config
-from sandia.dns.model import Blocklist, DnsConfig
+from sandia.dns.model import DEFAULT_LISTS, Blocklist, DnsConfig
 
 
 def test_parse_reads_adguard_and_hosts_lines_and_counts_the_rest():
@@ -53,7 +53,7 @@ def test_due_follows_the_schedule():
 def test_remove_unused_forgets_lists_and_their_zone_files(settings, tmp_path):
     settings.unbound_rpz_dir = tmp_path / "rpz"
     settings.unbound_rpz_dir.mkdir()
-    state = lists.ListState("off", {"keep": lists.ListInfo("keep", "u"), "drop": lists.ListInfo("drop", "u")})
+    state = lists.ListState("off", {"keep": lists.ListInfo("keep", "u"), "drop": lists.ListInfo("drop", "u")}, list(DEFAULT_LISTS))
     lists.save_state(settings, state)
     for slug in ("keep", "drop"):
         lists.zone_path(settings, slug).write_text("x")
