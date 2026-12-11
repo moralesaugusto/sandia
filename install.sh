@@ -1,7 +1,20 @@
 #!/usr/bin/env bash
-# Installs Sandia and Kea DHCPv4 on Debian 13 and runs Sandia as a systemd
-# service. Run as root from a checkout, e.g. /opt/sandia. Safe to re-run.
+# Installs Sandia and Kea DHCPv4 on Debian 13, and optionally runs Sandia as
+# a systemd service that starts at boot. Run as root from a checkout, e.g.
+# /opt/sandia. Safe to re-run.
+#
+#   ./install.sh               ask whether to install the service
+#   ./install.sh --service     install the service without asking
+#   ./install.sh --no-service  do not install the service
 set -euo pipefail
+
+service=ask
+case "${1:-}" in
+    --service) service=yes ;;
+    --no-service) service=no ;;
+    "") ;;
+    *) echo "Usage: $0 [--service|--no-service]" >&2; exit 2 ;;
+esac
 
 [ "$(id -u)" -eq 0 ] || { echo "Run as root." >&2; exit 1; }
 . /etc/os-release
@@ -29,6 +42,30 @@ step "Installing Sandia from $dir"
 step "Fixing /etc/kea ownership (root:_kea, 750)"
 chown root:_kea /etc/kea
 chmod 750 /etc/kea
+
+if [ "$service" = ask ]; then
+    if [ -r /dev/tty ]; then
+        read -r -p "Install Sandia as a systemd service that starts at boot? [Y/n] " answer </dev/tty || answer=
+        case "$answer" in [Nn]*) service=no ;; *) service=yes ;; esac
+    else
+        echo "No terminal to ask on; installing the service (use --no-service to skip)."
+        service=yes
+    fi
+fi
+
+if [ "$service" = no ]; then
+    cat <<MSG
+
+Sandia is installed but not running as a service. Run it with:
+  $dir/.venv/bin/sandia
+It stops when you close that shell. To start it at boot later, run as root:
+  $dir/.venv/bin/sandia --install-service
+The admin password is printed on first start and saved in
+/var/lib/sandia/initial-admin-password. Kea listens on no interface and serves
+a sample 192.0.2.0/24 subnet until you configure it (Interfaces, Subnets).
+MSG
+    exit 0
+fi
 
 step "Installing and starting the sandia systemd service"
 "$dir/.venv/bin/sandia" --install-service

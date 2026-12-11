@@ -116,7 +116,7 @@ On a Debian 13 server, as root (installs Kea, `uv`, and a `sandia` systemd servi
 ```bash
 apt-get install -y git
 git clone https://github.com/moralesaugusto/sandia.git /opt/sandia
-/opt/sandia/install.sh
+/opt/sandia/install.sh        # asks before installing the systemd service; --service / --no-service skip the question
 ```
 
 It prints the URL and the generated admin password when it finishes. Assumes Debian 13, root, and internet access during install; the browser also needs internet, because the UI loads Tailwind, htmx and a font from CDNs. Other systems and containers: see [Prerequisites](INSTRUCTIONS.md#prerequisites).

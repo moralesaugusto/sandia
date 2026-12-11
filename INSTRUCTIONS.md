@@ -134,8 +134,8 @@ service.
 - Real mode uses `systemctl`, `journalctl` and Kea's control socket on the same
   host, so it does not work in a bare container. Dummy mode works anywhere
   (in a container, install `uv` first: `pip install uv`).
-- A service, so Sandia starts at boot and stops being tied to your shell:
-  as root run `.venv/bin/sandia --install-service` (any systemd distribution,
+- A service, so Sandia starts at boot and stops being tied to your shell
+  (`install.sh` asks whether to set this up): as root run `.venv/bin/sandia --install-service` (any systemd distribution,
   including Debian and Ubuntu). It writes `/etc/systemd/system/sandia.service`
   (`ExecStart=<that sandia binary>`, `Restart=on-failure`) and enables and
   starts it. Re-run it after moving the checkout. To pass `SANDIA_*`
