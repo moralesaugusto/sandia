@@ -349,8 +349,8 @@ def test_secrets_never_reach_the_page_or_the_audit_log(admin_client, settings, c
 
 def test_certificates_are_a_section_of_the_general_page(admin_client):
     page = admin_client.get("/settings").text
-    assert 'id="certificates"' in page and "Default lease time" in page  # below the DHCP settings
-    assert page.index("Default lease time") < page.index('id="certificates"')
+    assert page.index('id="certificates"') < page.index("Default lease time")  # above the DHCP settings
+    assert page.index("Default lease time") < page.index('name="authoritative"') < page.index("Save")  # Authoritative is the last field
     assert 'href="/settings/certificates"' not in page  # no menu entry of its own
     moved = admin_client.get("/settings/certificates")
     assert moved.status_code == 303 and moved.headers["location"] == "/settings#certificates"  # old links still work

@@ -1,12 +1,9 @@
 {% extends "base.html" %}
 {% block title %}{{ _("Global Settings") }} - Sandia{% endblock %}
 {% block content %}
-<h1 class="text-xl font-semibold mb-6">{{ _("Global Settings") }}</h1>
+{% if user.role == 'admin' %}{% include "settings/_certificates.html" %}{% endif %}
+<h1 class="text-xl font-semibold mb-6{% if user.role == 'admin' %} mt-12 pt-8 border-t border-slate-800 max-w-lg{% endif %}">{{ _("Global Settings") }}</h1>
 <form method="post" action="/settings" class="bg-slate-900 border border-slate-800 rounded-lg p-6 space-y-4 max-w-lg">{{ csrf_input() }}
-  <label class="flex items-center gap-2 text-sm">
-    <input type="checkbox" name="authoritative" {% if fields.authoritative %}checked{% endif %} class="rounded bg-slate-800 border-slate-700">
-    {{ _("Authoritative") }}
-  </label>
   <div class="grid grid-cols-2 gap-4">
     <div>
       <label class="block text-sm text-slate-400 mb-1">{{ _("Default lease time (s)") }}</label>
@@ -29,7 +26,10 @@
     <label class="block text-sm text-slate-400 mb-1">{{ _("NTP servers (comma separated)") }}</label>
     <input name="ntp_servers" value="{{ fields.ntp_servers }}" class="w-full rounded-md bg-slate-800 border border-slate-700 px-3 py-2 text-sm">
   </div>
+  <label class="flex items-center gap-2 text-sm">
+    <input type="checkbox" name="authoritative" {% if fields.authoritative %}checked{% endif %} class="rounded bg-slate-800 border-slate-700">
+    {{ _("Authoritative") }}
+  </label>
   <button type="submit" class="flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 hover:from-pink-400 hover:to-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('check', 'w-4 h-4') }} {{ _("Save") }}</button>
 </form>
-{% if user.role == 'admin' %}{% include "settings/_certificates.html" %}{% endif %}
 {% endblock %}
