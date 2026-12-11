@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Added
+- Plain HTTP on port 7000 (`SANDIA_HTTP_REDIRECT_PORT`, `0` disables) is redirected with a 308 to the same path on HTTPS port 7001. Port 7001 itself still speaks HTTPS only. Only used when HTTPS is on.
+
 ## 1.5.1
 
 ### Changed

@@ -262,6 +262,7 @@ them explicitly always wins.
 | `SANDIA_HOST` | `0.0.0.0` (`127.0.0.1` when `SANDIA_HTTPS=0`) | Interface to bind. `0.0.0.0` means "all interfaces" - reachable from other machines, not just `localhost`. |
 | `SANDIA_PORT` | `7001` | Port to listen on. |
 | `SANDIA_HTTPS` | `1` (enabled) | Set to `0` to serve plain HTTP instead of HTTPS - see below. |
+| `SANDIA_HTTP_REDIRECT_PORT` | `7000` | With HTTPS on, plain HTTP on this port is redirected (308) to the same path on `SANDIA_PORT` over HTTPS. `0` disables it. If the port is taken, only the redirect is lost. Port 7001 itself speaks HTTPS only. |
 | `DHCPD_CONF_PATH` * | `/etc/kea/kea-dhcp4.conf` [`/etc/dhcp/dhcpd.conf`] | The live DHCP config file this app edits. |
 | `DHCPD_LEASES_PATH` * | `/var/lib/kea/kea-leases4.csv` [`/var/lib/dhcp/dhcpd.leases`] | Lease database read for the Leases page. |
 | `SANDIA_DHCP_LOG_PATH` * | `journal` [`/var/log/syslog`] | DHCP log read for diagnostics, the Event Log and the Wall of Shame. `journal` reads the service's systemd journal with `journalctl`; anything else is a log file path. |

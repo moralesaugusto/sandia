@@ -50,6 +50,8 @@ class Settings:
     # None resolves in __post_init__: all interfaces with HTTPS, loopback only with plain HTTP.
     host: str | None = field(default_factory=lambda: os.environ.get("SANDIA_HOST"))
     port: int = field(default_factory=lambda: int(os.environ.get("SANDIA_PORT", "7001")))
+    # Plain-HTTP listener that redirects to HTTPS (0 disables it).
+    http_redirect_port: int = field(default_factory=lambda: int(os.environ.get("SANDIA_HTTP_REDIRECT_PORT", "7000")))
     enable_https: bool = field(default_factory=lambda: os.environ.get("SANDIA_HTTPS", "1") != "0")
     dummy_data: bool = field(default_factory=lambda: os.environ.get("SANDIA_DUMMY_DATA", "0") != "0")
     kea_control_socket: Path = field(

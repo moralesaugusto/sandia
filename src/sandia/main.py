@@ -18,6 +18,7 @@ from .dhcpd.apply import dir_problem
 from .dhcpd.backend import get_backend
 from .dummy_data import seed_dummy_data
 from .errors import register_exception_handlers
+from .http_redirect import start_redirect_server
 from .i18n import LanguageMiddleware, template_gettext
 from .ip_map import MAX_CELLS
 from .models import User
@@ -306,6 +307,10 @@ def run(argv: list[str] | None = None) -> None:
             file=sys.stderr,
             flush=True,
         )
+
+    if settings.enable_https and settings.http_redirect_port not in (0, settings.port):
+        start_redirect_server(settings.host, settings.http_redirect_port, settings.port)
+        print(f"Plain HTTP on port {settings.http_redirect_port} redirects to HTTPS (SANDIA_HTTP_REDIRECT_PORT=0 disables)")
 
     config = uvicorn.Config(app, host=settings.host, port=settings.port, **ssl_kwargs)
     config.load()
