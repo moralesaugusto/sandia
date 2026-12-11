@@ -18,6 +18,7 @@ from .csrf import csrf_input, template_csrf_token, verify_csrf
 from .db import create_db_engine
 from .dhcpd.apply import dir_problem
 from .dhcpd.backend import get_backend
+from .dns.leasesync import sync_forever
 from .dns.lists import refresh_forever
 from .dns.stats import sample_forever
 from .dummy_data import seed_dummy_data, seed_dummy_dns
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             [
                 asyncio.create_task(sample_forever(settings, app.state.engine)),
                 asyncio.create_task(refresh_forever(settings)),
+                asyncio.create_task(sync_forever(settings)),
             ]
             if settings.dns_enabled and not settings.dummy_data
             else []

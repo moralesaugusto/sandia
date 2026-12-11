@@ -21,7 +21,7 @@ from ..dhcpd.apply import (
 from ..dhcpd.backend import load_current_leases, load_lease_records
 from ..dhcpd.parser import ParseError
 from ..diff import unified_diff_lines
-from ..dns import certs, lists, retention, rules, upstreams
+from ..dns import certs, leasesync, lists, retention, rules, upstreams
 from ..dns.config_file import parse_dns_config, render_dns_config
 from ..dns.ctrl import UnboundControlError, run_control
 from ..dns.health import check_dns
@@ -108,7 +108,8 @@ def _client_names(settings: Settings) -> dict[str, str]:
 def _client_macs(settings: Settings) -> dict[str, str]:
     """Client address -> MAC, from the lease history (oldest first) overridden
     by the current leases. A client with no lease has no known MAC."""
-    macs = {lease.ip: lease.mac for lease in load_lease_records(settings) if lease.mac}
+    macs = leasesync.macs(settings)  # copied from another host, lowest priority
+    macs.update({lease.ip: lease.mac for lease in load_lease_records(settings) if lease.mac})
     macs.update({lease.ip: lease.mac for lease in load_current_leases(settings) if lease.mac})
     return macs
 
@@ -1229,3 +1230,82 @@ async def raw_apply(
         "/dns/raw",
         target="dns",
     )
+
+
+@router.get("/integrations")
+async def lease_sync_page(
+    request: Request,
+    user: User = Depends(require_role("admin")),
+    settings: Settings = Depends(get_settings),
+):
+    config = leasesync.load(settings)
+    return render(
+        request,
+        "dns/lease_sync.html",
+        user=user,
+        config=config,
+        schedules=list(leasesync.SCHEDULES),
+        public_key=leasesync.public_key(settings),
+        authorized_line=leasesync.authorized_line(settings, config),
+        last_ok=_when(config.last_ok),
+        last_try=_when(config.last_try),
+    )
+
+
+@router.post("/integrations")
+async def lease_sync_save(
+    request: Request,
+    host: str = Form(""),
+    port: int = Form(22),
+    ssh_user: str = Form(""),
+    path: str = Form(leasesync.DEFAULT_PATH),
+    schedule: str = Form("off"),
+    user: User = Depends(require_role("admin")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    host, ssh_user, path = host.strip(), ssh_user.strip(), path.strip()
+    try:
+        leasesync.validate(host, port, ssh_user, path, schedule)
+    except ValueError as exc:
+        set_flash(request, _(str(exc)), kind="error")
+        return RedirectResponse("/dns/integrations", status_code=303)
+    config = leasesync.load(settings)
+    if (host, port) != (config.host, config.port):
+        leasesync._file(settings, "known_hosts").unlink(missing_ok=True)  # a new machine: trust it afresh
+    config.host, config.port, config.user, config.path, config.schedule = host, port, ssh_user, path, schedule
+    leasesync.save(settings, config)
+    log_action(session, request, user, "dns_lease_sync_save", f"{ssh_user}@{host}:{port} {path} {schedule}")
+    set_flash(request, _("Lease sync settings saved."))
+    return RedirectResponse("/dns/integrations", status_code=303)
+
+
+@router.post("/integrations/key")
+async def lease_sync_key(
+    request: Request,
+    user: User = Depends(require_role("admin")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    leasesync.generate_key(settings)
+    log_action(session, request, user, "dns_lease_sync_key", "new Ed25519 key")
+    set_flash(request, _("A new key was generated. Add its public line to authorized_keys on the Kea machine."))
+    return RedirectResponse("/dns/integrations", status_code=303)
+
+
+@router.post("/integrations/fetch")
+async def lease_sync_fetch(
+    request: Request,
+    user: User = Depends(require_role("admin")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    try:
+        count = await leasesync.fetch(settings)
+    except leasesync.SyncError as exc:
+        log_action(session, request, user, "dns_lease_sync_failed", str(exc), success=False)
+        set_flash(request, _("Fetching the lease file failed: {error}", error=str(exc)), kind="error")
+    else:
+        log_action(session, request, user, "dns_lease_sync", f"{count} leases")
+        set_flash(request, _("Fetched {n} leases.", n=count))
+    return RedirectResponse("/dns/integrations", status_code=303)

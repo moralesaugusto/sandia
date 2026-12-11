@@ -604,3 +604,42 @@ def test_a_made_up_mac_is_labelled_private_and_a_real_one_is_not():
     assert lookup_vendor("ac:de:48:11:22:33") == "Apple"  # a registered vendor wins
     assert lookup_vendor("ff:ff:ff:ff:ff:ff") is None  # broadcast is not a device address
     assert lookup_vendor("00:00:5e:00:00:01") != "Private (randomized MAC)"  # globally administered
+
+
+def test_lease_sync_makes_a_restricted_key_and_refuses_bad_input(dns_settings, admin_client, operator_client):
+    import stat
+
+    from sandia.dns import leasesync
+
+    assert operator_client.get("/dns/integrations").status_code == 403  # keys and outbound ssh are admin only
+    admin = make_client(admin_client.app)
+    login(admin, "admin", "admin-pass-123")
+    admin.post("/dns/integrations/key")
+    key_file = dns_settings.data_dir / "lease-sync" / "id_ed25519"
+    assert stat.S_IMODE(key_file.stat().st_mode) == 0o600
+    import html
+
+    page = html.unescape(admin.get("/dns/integrations").text)
+    assert 'restrict,command="cat /var/lib/kea/kea-leases4.csv" ssh-ed25519 ' in page and "PRIVATE KEY" not in page
+    for host, user, path in [("-oProxyCommand=x", "root", "/var/lib/kea/kea-leases4.csv"), ("h", "root", "/etc/../shadow"), ("h", "a b", "/x"), ("h", "root", "/x;reboot")]:
+        admin.post("/dns/integrations", data={"host": host, "port": "22", "ssh_user": user, "path": path, "schedule": "off"})
+        assert leasesync.load(dns_settings).host == ""
+
+
+def test_lease_sync_copy_supplies_the_mac_for_the_query_log(dns_settings, admin_client, tmp_path, monkeypatch):
+    from sandia.dns import leasesync
+
+    csv_text = "address,hwaddr,client_id,valid_lifetime,expire,subnet_id,fqdn_fwd,fqdn_rev,hostname,state,user_context,pool_id\n192.168.1.77,3c:22:fb:12:34:56,,3600,4102444800,1,0,0,nas,0,,0\n"
+
+    async def fake_ssh(settings, config):
+        return csv_text
+
+    monkeypatch.setattr(leasesync, "_ssh", fake_ssh)
+    _log_with_client(dns_settings, tmp_path)
+    dns_settings.dns_log_path.write_text(dns_settings.dns_log_path.read_text().replace("192.168.1.50", "192.168.1.77"))  # a client no local lease knows
+    admin = make_client(admin_client.app)
+    login(admin, "admin", "admin-pass-123")
+    admin.post("/dns/integrations", data={"host": "192.168.1.2", "port": "22", "ssh_user": "root", "path": "/var/lib/kea/kea-leases4.csv", "schedule": "hourly"})
+    assert "Fetched 1 leases" in admin.post("/dns/integrations/fetch", follow_redirects=True).text
+    page = admin.get("/dns/queries").text
+    assert "3c:22:fb:12:34:56" in page

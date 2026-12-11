@@ -239,8 +239,8 @@
         {% endfor %}
         {{ nav_group(
           _('DNS'), 'globe',
-          ['/dns', '/dns/queries', '/dns/rules', '/dns/blocklists', '/dns/records', '/dns/settings', '/dns/raw'],
-          [('/dns', _('Overview')), ('/dns/queries', _('Query Log')), ('/dns/rules', _('Rules')), ('/dns/blocklists', _('Blocklists')), ('/dns/records', _('Rewrites')), ('/dns/settings', _('Settings'))],
+          ['/dns', '/dns/queries', '/dns/rules', '/dns/blocklists', '/dns/records', '/dns/settings', '/dns/raw', '/dns/integrations'],
+          [('/dns', _('Overview')), ('/dns/queries', _('Query Log')), ('/dns/rules', _('Rules')), ('/dns/blocklists', _('Blocklists')), ('/dns/records', _('Rewrites')), ('/dns/settings', _('Settings'))] + ([('/dns/integrations', _('Integrations'))] if user.role == 'admin' else []),
           request.url.path
         ) }}
         {{ nav_group(

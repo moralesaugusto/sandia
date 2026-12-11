@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Integrations") }} - Sandia{% endblock %}
+{% block content %}
+{% set input = "w-full rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" %}
+<div class="mb-6 max-w-3xl">
+  <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('globe', 'w-5 h-5 text-slate-500') }} {{ _("Integrations") }}</h1>
+  <h2 class="text-base font-medium mt-4 flex items-center gap-2">{{ _("Kea lease sync") }} <span class="px-2 py-0.5 rounded-full text-xs bg-amber-950 text-amber-400">{{ _("Experimental") }}</span></h2>
+  <p class="text-sm text-slate-500 mt-1">{{ _("When Kea runs on another machine, Sandia can copy its lease file over SSH so the DNS pages show each client's MAC address and vendor. The file is only read; the copy is kept in Sandia's data directory.") }}</p>
+</div>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-6 max-w-3xl space-y-3">
+  <h2 class="font-semibold">{{ _("1. SSH key") }}</h2>
+  <p class="text-sm text-slate-400">{{ _("Sandia generates an Ed25519 key. The private half stays on this machine. Add the line below to ~/.ssh/authorized_keys of the user on the Kea machine; it limits the key to reading the one lease file.") }}</p>
+  {% if authorized_line %}
+  <textarea readonly rows="3" onclick="this.select()" class="{{ input }} font-mono text-xs">{{ authorized_line }}</textarea>
+  <p class="text-xs text-slate-500">{{ _("Save the line first if you change the path below, so it names the right file.") }}</p>
+  {% else %}<p class="text-sm text-slate-500">{{ _("No key yet.") }}</p>{% endif %}
+  <form method="post" action="/dns/integrations/key" onsubmit="return confirm({{ _('Generate a new key? The old one stops working and the new public line must be added on the Kea machine.') | tojson | forceescape }});">{{ csrf_input() }}
+    <button class="bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ _("Generate a new key") if public_key else _("Generate a key") }}</button>
+  </form>
+</section>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-6 max-w-3xl">
+  <h2 class="font-semibold mb-3">{{ _("2. The Kea machine") }}</h2>
+  <form method="post" action="/dns/integrations" class="space-y-3">{{ csrf_input() }}
+    <div class="grid md:grid-cols-3 gap-3">
+      <div class="md:col-span-2"><label class="block text-sm text-slate-400 mb-1">{{ _("Host name or IP address") }}</label><input name="host" value="{{ config.host }}" required class="{{ input }}" placeholder="192.168.1.2"></div>
+      <div><label class="block text-sm text-slate-400 mb-1">{{ _("SSH port") }}</label><input name="port" type="number" min="1" max="65535" value="{{ config.port }}" class="{{ input }}"></div>
+      <div><label class="block text-sm text-slate-400 mb-1">{{ _("User") }}</label><input name="ssh_user" value="{{ config.user }}" required class="{{ input }}" placeholder="root"></div>
+      <div class="md:col-span-2"><label class="block text-sm text-slate-400 mb-1">{{ _("Lease file path") }}</label><input name="path" value="{{ config.path }}" class="{{ input }} font-mono"></div>
+    </div>
+    <div class="max-w-xs"><label class="block text-sm text-slate-400 mb-1">{{ _("Fetch automatically") }}</label>
+      <select name="schedule" class="{{ input }}">{% for s in schedules %}<option value="{{ s }}" {% if s == config.schedule %}selected{% endif %}>{{ {"off": _("Never"), "15m": _("Every 15 minutes"), "hourly": _("Every hour"), "daily": _("Every day")}[s] }}</option>{% endfor %}</select></div>
+    <p class="text-xs text-slate-500">{{ _("The first connection trusts the host key it is shown and remembers it; a different key later makes the fetch fail until the host or port is changed here.") }}</p>
+    <button class="bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2">{{ _("Save") }}</button>
+  </form>
+</section>
+
+<section class="bg-slate-900 border border-slate-800 rounded-xl p-5 max-w-3xl space-y-3">
+  <h2 class="font-semibold">{{ _("3. Fetch") }}</h2>
+  <p class="text-sm text-slate-400">
+    {% if config.last_ok %}{{ _("Last copied {when}: {n} leases.", when=last_ok, n=config.leases) }}{% else %}{{ _("Nothing copied yet.") }}{% endif %}
+    {% if config.last_error %}<span class="block text-red-400 mt-1">{{ _("Last attempt {when} failed: {error}", when=last_try, error=config.last_error) }}</span>{% endif %}
+  </p>
+  <form method="post" action="/dns/integrations/fetch">{{ csrf_input() }}
+    <button {% if not public_key or not config.host %}disabled{% endif %} class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 disabled:opacity-50 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Fetch now") }}</button>
+  </form>
+</section>
+{% endblock %}

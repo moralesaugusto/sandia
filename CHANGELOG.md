@@ -5,6 +5,7 @@ All notable changes to this project are documented here.
 ## Unreleased
 
 ### Added
+- Experimental DNS > Integrations > Kea lease sync (admin only): copies Kea's lease file from the machine that runs Kea over SSH, on a schedule or on demand, so the DNS query log shows MAC addresses and vendors when Sandia runs elsewhere. Sandia generates an Ed25519 key and shows the public line for `authorized_keys` limited with `restrict,command="cat <path>"`; the host key is remembered on first use.
 - A locally administered (randomized) MAC address, such as a phone's private Wi-Fi address, shows as "Private (randomized MAC)" instead of an empty vendor.
 - DNS settings: Cloudflare, Quad9 and Google as one-click encrypted (DNS-over-TLS) upstream toggles, and a choice between spreading queries over all upstreams or preferring the fastest (`fast-server-permil`). Unbound sends each query to one upstream and cannot query several in parallel.
 - Statistics history and the queries shown can be kept for 24 hours, 7, 30 or 90 days, and a button wipes all statistics and hides all logged queries.

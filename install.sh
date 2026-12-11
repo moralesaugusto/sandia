@@ -64,7 +64,7 @@ case "$with" in unbound|both) want_unbound=yes ;; esac
 [ "$have_kea" = yes ] && want_kea=yes
 [ "$have_unbound" = yes ] && want_unbound=yes
 
-packages="curl ca-certificates"
+packages="curl ca-certificates openssh-client"
 [ "$want_kea" = yes ] && packages="$packages kea-dhcp4-server"
 [ "$want_unbound" = yes ] && packages="$packages unbound"
 step "Installing packages ($packages)"

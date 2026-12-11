@@ -117,6 +117,16 @@ everyday use or dummy mode; run it with `sudo` when it needs to touch real
 system files (`/etc/kea/kea-dhcp4.conf`) or control the `kea-dhcp4-server`
 service.
 
+## Integrations: Kea lease sync (experimental)
+
+When Sandia runs on a different machine than Kea, the DNS query log cannot know client MAC addresses. Under DNS > Integrations (admin only):
+
+1. Generate a key, and copy the line it shows into `~/.ssh/authorized_keys` of the user on the Kea machine. The line is limited with `restrict,command="cat <lease file>"`, so the key can only read that file.
+2. Enter the Kea machine's host, SSH port, user and the lease file path (default `/var/lib/kea/kea-leases4.csv`), choose how often to fetch, and save.
+3. Press Fetch now. The first connection remembers the host key; a changed key makes later fetches fail until the host or port is changed on the page.
+
+The private key never leaves `/var/lib/sandia/lease-sync` (mode 0600). Leases known to the local Kea take priority over the copied file. The user needs read access to the file (`/var/lib/kea` is readable by root and `_kea`).
+
 ## Trying the beta branch
 
 The `beta` branch adds Unbound DNS management (query log, statistics, rules, rewrites, AdGuard-format blocklists, DNS-over-TLS/HTTPS) and an installer that can install Kea, Unbound or both. `main` is unchanged. Always run the installer as root.
