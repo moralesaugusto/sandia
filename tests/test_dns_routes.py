@@ -880,6 +880,17 @@ def test_wall_of_shame_has_no_dns_part_when_dns_is_off(admin_client, app):
     assert "Most blocked clients" not in admin_client.get("/diagnostics/wall-of-shame").text
 
 
+def test_dhcp_missing_notice_only_where_dhcp_is_all_there_is(dns_settings, admin_client, app):
+    app.state.settings.dhcp_mode = "0"
+    notice = "The Kea DHCP server is not installed"
+    assert notice in admin_client.get("/leases").text
+    assert notice not in admin_client.get("/service").text  # Unbound is there
+    assert notice not in admin_client.get("/settings").text
+    app.state.settings.dns_enabled = False
+    assert notice in admin_client.get("/service").text
+    assert notice in admin_client.get("/settings").text
+
+
 def _menu(page: str) -> tuple[str, dict[str, str]]:
     """The sidebar's text before its first group, and each group's HTML by label."""
     import re
