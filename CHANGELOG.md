@@ -2,10 +2,14 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 1.6.3
 
 ### Fixed
 - Kea serving nothing after a reboot until Apply was clicked: it started before its network interfaces were up and gave up opening sockets. Saving the configuration from Sandia now sets Kea's socket retry (30 tries, 5 seconds apart) unless the file already sets it, and `install.sh` adds it to an existing Kea config.
+- The "Kea DHCP server is not installed" notice no longer appears on Service Status and Advanced Certificates when Unbound is installed, since those pages are not only about DHCP.
+
+### Changed
+- Version bumped to 1.6.3.
 
 ## 1.6.2
 
