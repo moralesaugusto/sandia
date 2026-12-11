@@ -11,7 +11,7 @@ ES: dict[str, str] = {
     "Leases": "Leases",
     "Interfaces": "Interfaces",
     "Advanced Settings": "Configuración avanzada",
-    "General": "General",
+    "Advanced Certificates": "Certificados avanzados",
     "Raw Config": "Configuración raw",
     "Service": "Servicio",
     "Backups": "Copias de seguridad",

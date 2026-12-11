@@ -355,3 +355,15 @@ def test_certificates_are_a_section_of_the_general_page(admin_client):
     moved = admin_client.get("/settings/certificates")
     assert moved.status_code == 303 and moved.headers["location"] == "/settings#certificates"  # old links still work
     assert 'href="/settings#certificates"' in admin_client.get("/search/suggest", params={"q": "encrypt"}).text
+
+
+def test_the_menu_lists_advanced_certificates_right_after_advanced_options(admin_client):
+    import re
+
+    nav = admin_client.get("/").text
+    nav = nav[nav.index("<nav") : nav.index("</nav>")]
+    group = nav[nav.index(">Advanced Settings<") :]
+    group = group[: group.index("</details>")]
+    labels = [text.strip() for text in re.findall(r'<a href="/[^"]*"[^>]*>\s*([^<]+?)\s*</a>', group)]
+    assert labels.index("Advanced Certificates") == labels.index("Advanced options") + 1
+    assert "General" not in labels

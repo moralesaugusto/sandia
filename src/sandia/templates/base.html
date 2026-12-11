@@ -256,7 +256,7 @@
         {{ nav_group(
           _('Advanced Settings'), 'settings',
           ['/settings', '/config/raw', '/dns/raw', '/service', '/backups', '/settings/advanced', '/settings/ai'],
-          [('/settings', _('General')), ('/config/raw', _('DHCP Raw Config'))] + ([('/dns/raw', _('DNS Raw Config'))] if dns_enabled else []) + [('/service', _('Service Status'))] + [('/backups', _('Backups')), ('/settings/advanced', _('Advanced options')), ('/settings/ai', _('AI Settings'))],
+          [('/config/raw', _('DHCP Raw Config'))] + ([('/dns/raw', _('DNS Raw Config'))] if dns_enabled else []) + [('/service', _('Service Status'))] + [('/backups', _('Backups')), ('/settings/advanced', _('Advanced options')), ('/settings', _('Advanced Certificates')), ('/settings/ai', _('AI Settings'))],
           request.url.path
         ) }}
         {{ nav_group(

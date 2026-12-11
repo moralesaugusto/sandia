@@ -36,7 +36,7 @@ def _entries(user: User, settings: Settings) -> list[tuple[str, str, str, str]]:
         if user.role == "admin":
             pages.append((_("Integrations"), "/dns/integrations", _("DNS"), "lease sync dhcp hostnames"))
     adv = _("Advanced Settings")
-    pages.append((_("General"), "/settings", adv, "global dhcp"))
+    pages.append((_("Advanced Certificates"), "/settings", adv, "general global dhcp authoritative"))
     if dhcp:
         pages.append((_("DHCP Raw Config"), "/config/raw", adv, "edit file kea json"))
     if dns:
