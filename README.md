@@ -169,6 +169,12 @@ Unbound is installed from Debian's own package, which listens on localhost only.
 
 To try the `beta` branch on a new machine or on one that already runs `main`, see [Trying the beta branch](INSTRUCTIONS.md#trying-the-beta-branch).
 
+### Kea does not answer after a reboot
+
+Symptom: after a reboot Kea only serves once you press Apply. The cause is boot order, not Sandia: Kea starts before its network interfaces are up and, with its default of one attempt, gives up opening its sockets. The journal shows `DHCPSRV_OPEN_SOCKET_FAIL ... the interface eth0 is down` and `maximum number of open service sockets attempts: 0, has been exhausted`. Apply "fixes" it because the reload opens the sockets again.
+
+Sandia handles it from two sides. `install.sh` starts Kea after `network-online.target` (a drop-in at `/etc/systemd/system/kea-dhcp4-server.service.d/sandia-network.conf`), and every configuration Sandia saves sets `service-sockets-max-retries` (30) and `service-sockets-retry-wait-time` (5000 ms) in `interfaces-config`, so Kea keeps trying for 2.5 minutes. Values you already set in the file are kept. On a machine installed earlier, rerun `install.sh` and apply any change once.
+
 ## Performance
 
 Measured on a Debian 13 virtual machine with 2 CPUs and 1.5 GB of RAM, running Sandia, Kea and Unbound together with the AdGuard DNS filter loaded (about 202,000 blocked names, Unbound on 2 threads):
