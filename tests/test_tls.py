@@ -16,7 +16,7 @@ def test_creates_cert_and_key_when_missing(tmp_path):
 def test_certificate_uses_elliptic_curve(tmp_path):
     cert_path, _ = ensure_self_signed_cert(tmp_path / "tls")
     cert = x509.load_pem_x509_certificate(cert_path.read_bytes())
-    assert isinstance(cert.public_key().curve, ec.SECP256R1)
+    assert isinstance(cert.public_key().curve, ec.SECP384R1)
 
 
 def test_does_not_regenerate_existing_cert(tmp_path):

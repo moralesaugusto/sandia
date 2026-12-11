@@ -261,6 +261,20 @@ async def test_refuses_a_config_directory_writable_by_others(settings, monkeypat
     assert not settings.dhcpd_conf_path.exists()
 
 
+async def test_directory_problem_names_the_kea_fix(settings, tmp_path):
+    kea_dir = tmp_path / "kea"
+    kea_dir.mkdir(mode=0o777)
+    kea_dir.chmod(0o777)
+
+    assert "chown root:_kea" in apply_module.dir_problem(settings, kea_dir)
+    other = tmp_path / "other"
+    other.mkdir()
+    other.chmod(0o777)
+    assert "chown" not in apply_module.dir_problem(settings, other)
+    kea_dir.chmod(0o750)
+    assert apply_module.dir_problem(settings, kea_dir) is None
+
+
 async def test_backup_never_follows_a_planted_symlink(settings, monkeypatch, tmp_path):
     settings.dhcpd_conf_path.write_text("old config\n")
     settings.backup_dir.mkdir()

@@ -109,9 +109,21 @@ Switch language and theme from any page; the choice is saved on your account. Ac
 - **Kea first.** Kea DHCPv4 is the supported server. isc-dhcp-server still works with `SANDIA_DHCP_BACKEND=isc` but is no longer supported - see [migrating](INSTRUCTIONS.md#migrating-from-isc-dhcp-server).
 - **Built for admins.** Role-based access (admin / operator / viewer), an audit log of every change, login rate limiting, and HTTPS by default with an auto-generated certificate.
 
-## Quick start
+## Install
 
-Requires Python 3.13+ and [uv](https://docs.astral.sh/uv/).
+On a Debian 13 server, as root (installs Kea, `uv`, and a `sandia` systemd service):
+
+```bash
+apt-get install -y git
+git clone https://github.com/moralesaugusto/sandia.git /opt/sandia
+/opt/sandia/install.sh
+```
+
+It prints the URL and the generated admin password when it finishes. Assumes Debian 13, root, and internet access during install; the browser also needs internet, because the UI loads Tailwind, htmx and a font from CDNs. Other systems and containers: see [Prerequisites](INSTRUCTIONS.md#prerequisites).
+
+## Try it without installing
+
+Needs Python 3.13+ and [uv](https://docs.astral.sh/uv/). Dummy mode works in any container or laptop.
 
 ```bash
 git clone https://github.com/moralesaugusto/sandia.git
@@ -120,7 +132,7 @@ uv sync
 uv run sandia --dummy        # try it with realistic demo data, no root needed
 ```
 
-Open `https://localhost:7001` and sign in with `admin` / `admin` (dummy mode only; a real install generates a random admin password on first start, prints it, and saves it to `<data dir>/initial-admin-password`). To manage a real server, run it with enough privilege to edit `/etc/kea/kea-dhcp4.conf` and control the service:
+Open `https://localhost:7001` and sign in with `admin` / `admin` (dummy mode only; a real install generates a random admin password on first start, prints it, and saves it to `<data dir>/initial-admin-password`). To manage a real server by hand instead of using the installer, run it as root (and make `/etc/kea` owned by `root:_kea`, see [Prerequisites](INSTRUCTIONS.md#prerequisites)):
 
 ```bash
 sudo .venv/bin/sandia
@@ -133,7 +145,7 @@ Setup, configuration (paths, port, HTTPS, log location), and porting to another 
 FastAPI and Jinja2 on the server, htmx and a little vanilla JavaScript in the browser, Tailwind for styling, SQLite for users and the audit log. There is no SPA framework and no frontend build step.
 
 ```bash
-uv run pytest         # 505 tests
+uv run pytest
 uv run ruff check .
 ```
 

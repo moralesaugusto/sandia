@@ -18,7 +18,7 @@ def ensure_self_signed_cert(tls_dir: Path) -> tuple[Path, Path]:
         return cert_path, key_path
 
     hostname = socket.gethostname()
-    key = ec.generate_private_key(ec.SECP256R1())
+    key = ec.generate_private_key(ec.SECP384R1())
 
     subject = issuer = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, hostname)])
     now = datetime.datetime.now(datetime.UTC)
@@ -38,7 +38,7 @@ def ensure_self_signed_cert(tls_dir: Path) -> tuple[Path, Path]:
         .not_valid_before(now)
         .not_valid_after(now + datetime.timedelta(days=825))
         .add_extension(x509.SubjectAlternativeName(san_names), critical=False)
-        .sign(key, hashes.SHA256())
+        .sign(key, hashes.SHA384())
     )
 
     key_path.write_bytes(

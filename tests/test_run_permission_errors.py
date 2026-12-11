@@ -125,3 +125,34 @@ def test_set_password_cli_unknown_user(tmp_path, monkeypatch, capsys):
 
     assert exc_info.value.code == 1
     assert "No such user" in capsys.readouterr().err
+
+
+def test_install_service_writes_unit_and_enables_it(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(os, "geteuid", lambda: 0)
+    monkeypatch.setattr("subprocess.run", lambda cmd, check: calls.append(cmd))
+    unit = tmp_path / "sandia.service"
+
+    main._install_service(tmp_path / "bin" / "sandia", unit)
+
+    assert f"ExecStart={tmp_path}/bin/sandia\n" in unit.read_text()
+    assert "WantedBy=multi-user.target" in unit.read_text()
+    assert calls == [["systemctl", "daemon-reload"], ["systemctl", "enable", "--now", "sandia.service"]]
+
+
+def test_install_service_requires_root(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(os, "geteuid", lambda: 1000)
+
+    with pytest.raises(SystemExit) as exc_info:
+        main._install_service(tmp_path / "sandia", tmp_path / "sandia.service")
+
+    assert exc_info.value.code == 1
+    assert "root" in capsys.readouterr().err
+    assert not (tmp_path / "sandia.service").exists()
+
+
+def test_post_quantum_check_follows_openssl_version(monkeypatch):
+    monkeypatch.setattr(main.ssl, "OPENSSL_VERSION_INFO", (3, 4, 0, 0, 0))
+    assert not main.post_quantum_tls_available()
+    monkeypatch.setattr(main.ssl, "OPENSSL_VERSION_INFO", (3, 5, 1, 0, 0))
+    assert main.post_quantum_tls_available()

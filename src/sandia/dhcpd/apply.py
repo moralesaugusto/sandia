@@ -57,17 +57,31 @@ async def _run(*args: str) -> CommandResult:
 config_lock = asyncio.Lock()
 
 
-def _check_dir(settings: Settings, directory: Path) -> None:
-    """Refuse to write the DHCP config or its backups into a directory
-    another local account could swap files in - such an account could
-    replace a validated file before it is installed (SEC-2026-02). Dummy
-    mode's paths are a per-user sandbox, so it is exempt."""
-    directory.mkdir(parents=True, exist_ok=True, mode=0o755)
-    if settings.dummy_data:
-        return
+def dir_problem(settings: Settings, directory: Path) -> str | None:
+    """Why Sandia will not write into directory, or None if it will.
+
+    Another local account could swap files in a directory it owns or can
+    write to, and replace a validated file before it is installed
+    (SEC-2026-02). Dummy mode's paths are a per-user sandbox, so it is
+    exempt."""
+    if settings.dummy_data or not directory.exists():
+        return None
     st = directory.stat()
-    if st.st_uid not in (0, os.geteuid()) or st.st_mode & 0o022:
-        raise OSError(f"refusing to write in {directory}: it must be owned by root or the Sandia user and not writable by group or others")
+    if st.st_uid in (0, os.geteuid()) and not st.st_mode & 0o022:
+        return None
+    message = (
+        f"refusing to write in {directory}: it must be owned by root or the Sandia user "
+        f"and not writable by group or others (it is owned by uid {st.st_uid}, mode {st.st_mode & 0o777:o})"
+    )
+    if directory.name == "kea":
+        message += f". Debian's kea package creates it owned by _kea; fix it with: chown root:_kea {directory} && chmod 750 {directory}"
+    return message
+
+
+def _check_dir(settings: Settings, directory: Path) -> None:
+    directory.mkdir(parents=True, exist_ok=True, mode=0o755)
+    if problem := dir_problem(settings, directory):
+        raise OSError(problem)
 
 
 @contextmanager

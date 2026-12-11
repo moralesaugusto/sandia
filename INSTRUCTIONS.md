@@ -110,18 +110,51 @@ have Kea load it (`config-reload` over the control socket, or a restart)
 and check the service is running. If it isn't, the previous config is
 restored and loaded again - so a bad edit never leaves the server down.
 
-It's a plain standalone script, not a system service: there's no dedicated
-service account, no sudoers setup, no systemd unit. Run it as yourself for
+It's a plain standalone program: there's no dedicated service account and
+no sudoers setup, and the only systemd unit is the optional one `install.sh`
+writes (it runs Sandia as root). Run it as yourself for
 everyday use or dummy mode; run it with `sudo` when it needs to touch real
 system files (`/etc/kea/kea-dhcp4.conf`) or control the `kea-dhcp4-server`
 service.
 
 ## Prerequisites
 
-- Python 3.13+ and [`uv`](https://docs.astral.sh/uv/) installed.
+`install.sh` does all of this on Debian 13 (see the README). By hand:
+
+- Python 3.13+ and [`uv`](https://docs.astral.sh/uv/)
+  (`curl -LsSf https://astral.sh/uv/install.sh | sh`), plus `git` and `curl`.
 - For real (not just dummy-data) use: Kea installed
-  (`sudo apt-get install kea-dhcp4-server`). The app itself does not require
-  this to start - it will simply show an empty config until one exists.
+  (`apt-get install kea-dhcp4-server`) and run Sandia as root. The app
+  itself does not require Kea to start - it will simply show an empty
+  config until one exists.
+- **`/etc/kea` must be owned by root.** Debian's package makes it owned by
+  `_kea`, and Sandia refuses to write there (every apply fails with
+  "refusing to write in /etc/kea"). Fix: `chown root:_kea /etc/kea && chmod 750 /etc/kea`.
+  Kea keeps read access through the group. Sandia warns at startup if this is wrong.
+- Real mode uses `systemctl`, `journalctl` and Kea's control socket on the same
+  host, so it does not work in a bare container. Dummy mode works anywhere
+  (in a container, install `uv` first: `pip install uv`).
+- A service, so Sandia starts at boot and stops being tied to your shell:
+  as root run `.venv/bin/sandia --install-service` (any systemd distribution,
+  including Debian and Ubuntu). It writes `/etc/systemd/system/sandia.service`
+  (`ExecStart=<that sandia binary>`, `Restart=on-failure`) and enables and
+  starts it. Re-run it after moving the checkout. To pass `SANDIA_*`
+  settings, use `systemctl edit sandia` and add `Environment=` lines.
+- The browser needs internet: pages load Tailwind, htmx and the Inter font from CDNs.
+- The generated admin password is in `/var/lib/sandia/initial-admin-password`
+  (it is also printed at first start, but not visible once output is redirected).
+
+**First run.** The stock Debian Kea config lists no interface, so Kea listens
+nowhere, and it has a sample `192.0.2.0/24` subnet. Pick the interface on the
+Interfaces page and replace the sample subnet before expecting leases. Lease
+deletion also needs the lease_cmds hook (see "Control socket" below).
+
+**Pasting a config from an older Kea** (Raw Config) into Kea 2.6 usually needs:
+`reservation-mode: global` becomes `reservations-global: true` and
+`reservations-in-subnet: false`; drop the `option-def` for option 121 and write
+its data as `10.50.0.0/16 - 192.168.1.2, 0.0.0.0/0 - 192.168.1.1` with name
+`classless-static-route`; option 249 keeps its `option-def`; and every listed
+interface must exist on the host.
 
 ## Running it
 
@@ -189,7 +222,7 @@ the network, not just localhost). On first startup it also:
   `<data dir>/initial-admin-password` (mode 0600). Change it after logging
   in and delete that file - see "Changing a password" below. Dummy mode
   uses `admin` / `admin`, since it only serves synthetic data.
-- Generates a self-signed HTTPS certificate (elliptic-curve, P-256) if HTTPS
+- Generates a self-signed HTTPS certificate (elliptic-curve, P-384) if HTTPS
   is enabled and no certificate exists yet at `<data dir>/tls/` (see below).
   If a certificate is already there, it's reused as-is; if it's ever deleted
   or only half-present, a fresh one is generated automatically on the next
@@ -508,11 +541,20 @@ mode) after your first login, then delete
 
 ## HTTPS
 
-HTTPS is **on by default** and uses a self-signed elliptic-curve (P-256)
+HTTPS is **on by default** and uses a self-signed elliptic-curve (P-384)
 certificate that the app generates itself on first run - no external CA or
 manual `openssl` step needed. The cert and key live at
 `<SANDIA_DATA_DIR>/tls/cert.pem` and `key.pem`.
 
+- **Quantum resistance.** Only TLS 1.3 is served, and with OpenSSL 3.5+ (Debian 13)
+  browsers negotiate the hybrid post-quantum key exchange `X25519MLKEM768`, so
+  recorded traffic cannot be decrypted later by a quantum computer. Sandia warns
+  at startup if its Python uses an older OpenSSL. The certificate is classical
+  (ECDSA P-384): no browser accepts post-quantum certificates for sites yet,
+  and an ML-DSA certificate would break Firefox and Safari. Existing P-256
+  certificates are kept; delete `tls/cert.pem` and `key.pem` to get a P-384 one.
+  Check with: `openssl s_client -connect host:7001 -groups X25519MLKEM768 </dev/null`
+  (look for "Negotiated TLS1.3 group").
 - **To make HTTPS optional / turn it off** (e.g. running behind a reverse
   proxy like nginx or Caddy that terminates TLS itself, or for quick local
   testing): set `SANDIA_HTTPS=0`. No certificate is generated in this mode
@@ -569,7 +611,7 @@ OUI database refresh, and config-validation failure paths).
 
 ## Running it standalone / porting to another machine
 
-The app has no build step, no service to install, and no external
+The app has no build step, no required service, and no external
 services (SQLite is a plain file, TLS is self-generated) - everything it
 needs lives in this project directory plus whatever `SANDIA_DATA_DIR`
 points at. Moving it to another machine is just: copy the code, resolve

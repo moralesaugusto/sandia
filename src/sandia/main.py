@@ -1,6 +1,7 @@
 import argparse
 import os
 import secrets
+import ssl
 from pathlib import Path
 
 from fastapi import Depends, FastAPI
@@ -13,6 +14,7 @@ from . import __version__
 from .config import Settings
 from .csrf import csrf_input, template_csrf_token, verify_csrf
 from .db import create_db_engine
+from .dhcpd.apply import dir_problem
 from .dhcpd.backend import get_backend
 from .dummy_data import seed_dummy_data
 from .errors import register_exception_handlers
@@ -76,9 +78,9 @@ def _bootstrap_admin(engine, settings: Settings) -> None:
     if settings.dummy_data:
         print("Created initial admin user for dummy mode: admin / admin")
     else:
-        print(f"Created initial admin user 'admin' with a random password: {password}")
+        print(f"Created initial admin user 'admin' with a random password: {password}", flush=True)
         print(f"It is also saved in {settings.initial_password_path} (mode 0600).")
-        print("Change it after logging in, then delete that file.")
+        print("Change it after logging in, then delete that file.", flush=True)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -165,8 +167,52 @@ def _build_arg_parser() -> argparse.ArgumentParser:
         help="Set an existing user's password (prompts for it) and exit, without starting the server. "
         "Useful to change or recover the admin password by editing the database directly.",
     )
+    parser.add_argument(
+        "--install-service",
+        action="store_true",
+        help="Install, enable and start a systemd service (sandia.service) so Sandia starts at boot, then exit. Needs root.",
+    )
     parser.add_argument("--version", action="version", version=f"sandia {__version__}")
     return parser
+
+
+SERVICE_UNIT = Path("/etc/systemd/system/sandia.service")
+
+
+def _service_unit_text(executable: Path) -> str:
+    return f"""[Unit]
+Description=Sandia web console for Kea DHCPv4
+After=network-online.target kea-dhcp4-server.service
+Wants=network-online.target
+
+[Service]
+ExecStart={executable}
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def _install_service(executable: Path, unit_path: Path = SERVICE_UNIT) -> None:
+    import subprocess
+    import sys
+
+    if os.geteuid() != 0:
+        print("--install-service must be run as root.", file=sys.stderr)
+        sys.exit(1)
+    if not Path("/run/systemd/system").is_dir():
+        print("systemd is not running on this machine; cannot install a service.", file=sys.stderr)
+        sys.exit(1)
+    unit_path.write_text(_service_unit_text(executable))
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "enable", "--now", "sandia.service"], check=True)
+    print(f"Installed {unit_path}; Sandia now starts at boot. Logs: journalctl -u sandia")
+
+
+def post_quantum_tls_available() -> bool:
+    """OpenSSL 3.5 added the hybrid X25519MLKEM768 key exchange that browsers offer by default."""
+    return ssl.OPENSSL_VERSION_INFO >= (3, 5)
 
 
 def _run_set_password(username: str, settings: Settings) -> None:
@@ -210,6 +256,10 @@ def run(argv: list[str] | None = None) -> None:
     if args.dummy:
         os.environ["SANDIA_DUMMY_DATA"] = "1"
 
+    if args.install_service:
+        _install_service(Path(sys.argv[0]).absolute())
+        return
+
     settings = Settings()
 
     if args.set_password:
@@ -240,4 +290,20 @@ def run(argv: list[str] | None = None) -> None:
             print("SECURITY WARNING: plain HTTP on a non-loopback address sends passwords and session")
             print("cookies unencrypted. Use HTTPS, or bind to 127.0.0.1 behind a TLS reverse proxy.")
 
-    uvicorn.run(app, host=settings.host, port=settings.port, **ssl_kwargs)
+    if problem := dir_problem(settings, settings.staging_dir):
+        print(f"WARNING: config changes will fail - {problem}", file=sys.stderr, flush=True)
+
+    if settings.enable_https and not post_quantum_tls_available():
+        print(
+            f"WARNING: {ssl.OPENSSL_VERSION} has no post-quantum key exchange (needs OpenSSL 3.5+); "
+            "browsers will fall back to classical key exchange. Use a Python built against OpenSSL 3.5+.",
+            file=sys.stderr,
+            flush=True,
+        )
+
+    config = uvicorn.Config(app, host=settings.host, port=settings.port, **ssl_kwargs)
+    config.load()
+    if config.ssl:
+        # TLS 1.2 has no post-quantum key exchange, so never allow a downgrade to it.
+        config.ssl.minimum_version = ssl.TLSVersion.TLSv1_3
+    uvicorn.Server(config).run()

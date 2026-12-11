@@ -2,6 +2,21 @@
 
 All notable changes to this project are documented here.
 
+## 1.5.0
+
+### Added
+- `install.sh`: one-command install on Debian 13 (Kea, `uv`, Sandia, `/etc/kea` ownership fix and a systemd service). Safe to re-run.
+- `sandia --install-service` installs, enables and starts a `sandia.service` systemd unit so Sandia starts at boot and restarts on failure.
+- Startup warnings when `/etc/kea` ownership would make every config apply fail, and when Python's OpenSSL is older than 3.5 (no post-quantum key exchange).
+
+### Changed
+- The "refusing to write in /etc/kea" error now says what is wrong and shows the `chown root:_kea` / `chmod 750` fix.
+- TLS 1.3 only. With OpenSSL 3.5+ browsers negotiate the hybrid post-quantum key exchange X25519MLKEM768. TLS 1.2 is no longer accepted.
+- New self-signed certificates are ECDSA P-384 with SHA-384. Existing certificates are kept; delete `tls/cert.pem` and `key.pem` to regenerate.
+- The generated admin password is flushed to the console so it is visible when output is redirected.
+- README and INSTRUCTIONS: install section, prerequisites, first-run checklist, and notes on pasting a config from an older Kea (Kea 2.6 option and reservation differences).
+- Version bumped to 1.5.0.
+
 ## 1.4.7
 
 ### Security
