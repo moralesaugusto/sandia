@@ -693,7 +693,7 @@ manual `openssl` step needed. The cert and key live at
   hand in normal operation: if either file is missing, the app treats the
   pair as absent and regenerates both together (so you never end up with a
   mismatched cert/key).
-- **Let's Encrypt (optional).** Advanced Settings > Certificates can get a
+- **Let's Encrypt (optional).** Advanced Settings > General has a Certificates section that can get a
   trusted certificate for the web interface, for Unbound's DNS-over-TLS and
   DNS-over-HTTPS, or both. It is off until you use it, and Sandia keeps its
   self-signed certificate if you never do. It needs `certbot`

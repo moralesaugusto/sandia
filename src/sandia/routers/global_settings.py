@@ -10,6 +10,7 @@ from ..models import User
 from ..pending_changes import propose_config
 from ..rendering import render
 from ..security import require_role
+from .certificates import page_context
 
 router = APIRouter()
 
@@ -32,7 +33,8 @@ async def settings_form(
     settings: Settings = Depends(get_settings),
 ):
     config = load_live_config(settings)
-    return render(request, "settings/form.html", user=user, fields=_fields_from_config(config))
+    extra = page_context(settings) if user.role == "admin" else {}
+    return render(request, "settings/form.html", user=user, fields=_fields_from_config(config), **extra)
 
 
 @router.post("/settings")

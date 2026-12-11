@@ -13,44 +13,44 @@ from ..db import get_session
 from ..dns import certs
 from ..i18n import _
 from ..models import User
-from ..rendering import render, set_flash
+from ..rendering import set_flash
 from ..security import require_role
 from .dns import _load as load_dns_config
 from .dns import _propose as propose_dns
 
 router = APIRouter()
 PAGE = "/settings/certificates"
+BACK = "/settings#certificates"  # the Certificates section of the General page
 
 
-@router.get(PAGE)
-async def certificates_page(
-    request: Request,
-    user: User = Depends(require_role("admin")),
-    settings: Settings = Depends(get_settings),
-):
+def page_context(settings: Settings) -> dict:
+    """What the Certificates section of the General page shows."""
     config = le.load(settings)
     gui_path = le.trusted_dir(settings) / "cert.pem" if le.has_trusted(settings) else settings.tls_dir / "cert.pem"
     dns_cert, _key = certs.cert_paths(settings)
     dns_config = load_dns_config(settings) if settings.dns_enabled else None
-    return render(
-        request,
-        "settings/certificates.html",
-        user=user,
-        config=config,
-        available=le.available(settings),
-        gui_cert=certs.read_cert(gui_path),
-        gui_trusted=le.has_trusted(settings),
-        dns_cert=certs.read_cert(dns_cert) if settings.dns_enabled else None,
-        dns_uses_it=bool(dns_config and dns_config.tls_cert == str(dns_cert)),
-        can_go_back=le.has_previous(settings),
-        https=settings.enable_https,
-        default_name=socket.getfqdn(),
-        methods=le.METHODS,
-        algorithms=le.RFC2136_ALGORITHMS,
-        saved={m: le.has_credentials(settings, m) for m in le.METHODS},
-        findings=le.preflight(settings, config) if config.configured else [],
-        renew_days=le.RENEW_WHEN_DAYS_LEFT,
-    )
+    return {
+        "config": config,
+        "available": le.available(settings),
+        "gui_cert": certs.read_cert(gui_path),
+        "gui_trusted": le.has_trusted(settings),
+        "dns_cert": certs.read_cert(dns_cert) if settings.dns_enabled else None,
+        "dns_uses_it": bool(dns_config and dns_config.tls_cert == str(dns_cert)),
+        "can_go_back": le.has_previous(settings),
+        "https": settings.enable_https,
+        "default_name": socket.getfqdn(),
+        "methods": le.METHODS,
+        "algorithms": le.RFC2136_ALGORITHMS,
+        "saved": {m: le.has_credentials(settings, m) for m in le.METHODS},
+        "findings": le.preflight(settings, config) if config.configured else [],
+        "renew_days": le.RENEW_WHEN_DAYS_LEFT,
+    }
+
+
+@router.get(PAGE)
+async def certificates_page(user: User = Depends(require_role("admin"))):
+    """The page moved into General; this keeps old links working."""
+    return RedirectResponse(BACK, status_code=303)
 
 
 def _read_form(settings: Settings, form: dict) -> le.LeConfig:
@@ -86,17 +86,17 @@ async def check(
         config = _read_form(settings, await _submitted(request))
     except le.LetsEncryptError as exc:
         set_flash(request, str(exc), kind="error")
-        return RedirectResponse(PAGE, status_code=303)
+        return RedirectResponse(BACK, status_code=303)
     if any(level == "bad" for level, _text in le.preflight(settings, config)):
         set_flash(request, _("Fix the items marked in red first."), kind="error")
-        return RedirectResponse(PAGE, status_code=303)
+        return RedirectResponse(BACK, status_code=303)
     ok, output = await le.run_certbot(settings, le.request_args(settings, config, dry_run=True))
     config.last_output = output
     config.last_error = "" if ok else _("The test failed. The details are below.")
     le.save(settings, config)
     log_action(session, request, user, "letsencrypt_test", ", ".join(config.names), success=ok)
     set_flash(request, _("The test passed. Let's Encrypt can issue a certificate for these names.") if ok else config.last_error, kind="success" if ok else "error")
-    return RedirectResponse(PAGE, status_code=303)
+    return RedirectResponse(BACK, status_code=303)
 
 
 @router.post(PAGE + "/issue")
@@ -110,13 +110,13 @@ async def issue(
         config = _read_form(settings, await _submitted(request))
     except le.LetsEncryptError as exc:
         set_flash(request, str(exc), kind="error")
-        return RedirectResponse(PAGE, status_code=303)
+        return RedirectResponse(BACK, status_code=303)
     if not (config.use_gui or config.use_dns):
         set_flash(request, _("Choose where to use the certificate."), kind="error")
-        return RedirectResponse(PAGE, status_code=303)
+        return RedirectResponse(BACK, status_code=303)
     if any(level == "bad" for level, _text in le.preflight(settings, config)):
         set_flash(request, _("Fix the items marked in red first."), kind="error")
-        return RedirectResponse(PAGE, status_code=303)
+        return RedirectResponse(BACK, status_code=303)
 
     ok, output = await le.run_certbot(settings, le.request_args(settings, config, dry_run=False))
     config.last_output = output
@@ -126,7 +126,7 @@ async def issue(
         le.save(settings, config)
         log_action(session, request, user, "letsencrypt_issue", ", ".join(config.names), success=False)
         set_flash(request, config.last_error, kind="error")
-        return RedirectResponse(PAGE, status_code=303)
+        return RedirectResponse(BACK, status_code=303)
     try:
         le.check_pair(*pair, config.names)
     except le.LetsEncryptError as exc:
@@ -134,7 +134,7 @@ async def issue(
         le.save(settings, config)
         log_action(session, request, user, "letsencrypt_issue", config.last_error, success=False)
         set_flash(request, config.last_error, kind="error")
-        return RedirectResponse(PAGE, status_code=303)
+        return RedirectResponse(BACK, status_code=303)
 
     config.last_error = ""
     messages = []
@@ -165,8 +165,8 @@ async def issue(
     else:
         set_flash(request, _("Certificate issued.") + " " + " ".join(messages))
     if review is not None:
-        return propose_dns(request, session, settings, user, review, "dns_letsencrypt", "Let's Encrypt certificate for DNS", _("DNS now uses the Let's Encrypt certificate."), PAGE)
-    return RedirectResponse(PAGE, status_code=303)
+        return propose_dns(request, session, settings, user, review, "dns_letsencrypt", "Let's Encrypt certificate for DNS", _("DNS now uses the Let's Encrypt certificate."), "/settings")
+    return RedirectResponse(BACK, status_code=303)
 
 
 @router.post(PAGE + "/revert")
@@ -184,7 +184,7 @@ async def revert(
     log_action(session, request, user, "letsencrypt_revert", went_to)
     restarted = le.schedule_restart(settings)
     set_flash(request, _("Went back to {what}.", what=went_to) + " " + (_("Sandia restarts in a few seconds.") if restarted else _("Restart Sandia to use it: systemctl restart sandia")))
-    return RedirectResponse(PAGE, status_code=303)
+    return RedirectResponse(BACK, status_code=303)
 
 
 @router.post(PAGE + "/off")
@@ -201,4 +201,4 @@ async def turn_off(
     log_action(session, request, user, "letsencrypt_off", "settings and certificates removed")
     restarted = le.schedule_restart(settings)
     set_flash(request, _("Let's Encrypt is turned off. Sandia uses its own certificate again.") + " " + (_("Sandia restarts in a few seconds.") if restarted else _("Restart Sandia to use it: systemctl restart sandia")))
-    return RedirectResponse(PAGE, status_code=303)
+    return RedirectResponse(BACK, status_code=303)

@@ -6,7 +6,7 @@ All notable changes to this project are documented here.
 
 ### Added
 - Advanced Settings > Advanced options (admin): turn the rollback banner off or choose how long it is offered (5, 10, 30 or 60 minutes); keep only the newest N backups per service; choose how much of the DHCP and DNS logs are read, how often the DNS statistics are sampled, the query log page size, and how long a login lasts. The defaults are what Sandia did before.
-- Advanced Settings > Certificates: optional Let's Encrypt certificates for the web interface and for Unbound's DNS-over-TLS and DNS-over-HTTPS, with a web check or a Cloudflare or RFC 2136 DNS check, a test run first, automatic renewal, and a way back: a certificate that does not load or answer is replaced by the previous one, Unbound's files are restored if it rejects them, and a button goes back by hand. It needs `certbot` (`./install.sh --letsencrypt`) and does nothing until it is set up.
+- Advanced Settings > General, Certificates section: optional Let's Encrypt certificates for the web interface and for Unbound's DNS-over-TLS and DNS-over-HTTPS, with a web check or a Cloudflare or RFC 2136 DNS check, a test run first, automatic renewal, and a way back: a certificate that does not load or answer is replaced by the previous one, Unbound's files are restored if it rejects them, and a button goes back by hand. It needs `certbot` (`./install.sh --letsencrypt`) and does nothing until it is set up.
 
 ### Changed
 - Version bumped to 1.6.2.

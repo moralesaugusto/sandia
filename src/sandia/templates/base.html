@@ -255,8 +255,8 @@
         ) }}
         {{ nav_group(
           _('Advanced Settings'), 'settings',
-          ['/settings', '/config/raw', '/dns/raw', '/service', '/backups', '/settings/advanced', '/settings/certificates', '/settings/ai'],
-          [('/settings', _('General')), ('/config/raw', _('DHCP Raw Config'))] + ([('/dns/raw', _('DNS Raw Config'))] if dns_enabled else []) + [('/service', _('Service Status'))] + [('/backups', _('Backups')), ('/settings/advanced', _('Advanced options')), ('/settings/certificates', _('Certificates')), ('/settings/ai', _('AI Settings'))],
+          ['/settings', '/config/raw', '/dns/raw', '/service', '/backups', '/settings/advanced', '/settings/ai'],
+          [('/settings', _('General')), ('/config/raw', _('DHCP Raw Config'))] + ([('/dns/raw', _('DNS Raw Config'))] if dns_enabled else []) + [('/service', _('Service Status'))] + [('/backups', _('Backups')), ('/settings/advanced', _('Advanced options')), ('/settings/ai', _('AI Settings'))],
           request.url.path
         ) }}
         {{ nav_group(
@@ -310,7 +310,7 @@
       </div>
       {% endfor %}
       {% set segment = request.url.path.split('/')[1] %}
-      {% if not dhcp_enabled and (segment in ('', 'devices', 'subnets', 'reservations', 'leases', 'interfaces', 'config', 'service', 'diagnostics') or (segment == 'settings' and request.url.path not in ('/settings/ai', '/settings/advanced', '/settings/certificates'))) %}
+      {% if not dhcp_enabled and (segment in ('', 'devices', 'subnets', 'reservations', 'leases', 'interfaces', 'config', 'service', 'diagnostics') or (segment == 'settings' and request.url.path not in ('/settings/ai', '/settings/advanced'))) %}
       <div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("The Kea DHCP server is not installed on this machine, so the DHCP pages are empty. Install it with: ./install.sh --with kea (see Install in the README), then reload this page.") }}</div>
       {% endif %}
       {% block content %}{% endblock %}

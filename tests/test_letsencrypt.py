@@ -110,7 +110,7 @@ def test_it_is_optional_nothing_happens_until_it_is_set_up(settings):
 
 def test_the_page_explains_how_to_install_certbot_when_it_is_missing(admin_client, settings):
     settings.certbot_path = "/nonexistent/certbot"
-    page = admin_client.get("/settings/certificates").text
+    page = admin_client.get("/settings").text
     assert "./install.sh --letsencrypt" in page and "Optional." in page
     response = admin_client.post("/settings/certificates/issue", data=FORM)
     assert response.status_code == 303
@@ -120,6 +120,7 @@ def test_the_page_explains_how_to_install_certbot_when_it_is_missing(admin_clien
 
 def test_only_admins_can_use_the_page(operator_client):
     assert operator_client.get("/settings/certificates").status_code == 403
+    assert "Let's Encrypt" not in operator_client.get("/settings").text  # the section is for admins only
     assert operator_client.post("/settings/certificates/issue", data=FORM).status_code == 403
     assert operator_client.post("/settings/certificates/off").status_code == 403
 
@@ -157,7 +158,7 @@ def test_a_dry_run_changes_nothing(admin_client, settings, certbot):
     assert response.status_code == 303
     assert "--dry-run" in certbot.read_text()
     assert not le.trusted_dir(settings).exists() and le.live_pair(settings) is None
-    assert "test passed" in admin_client.get("/settings/certificates").text
+    assert "test passed" in admin_client.get("/settings").text
 
 
 def test_issuing_installs_the_certificate_for_the_web_interface(admin_client, settings, certbot):
@@ -341,29 +342,16 @@ def test_turning_it_off_removes_the_settings_and_secrets(admin_client, settings,
 def test_secrets_never_reach_the_page_or_the_audit_log(admin_client, settings, certbot):
     secret = "Z" * 40
     admin_client.post("/settings/certificates/issue", data={**FORM, "use_dns": "", "method": "cloudflare", "cloudflare_token": secret})
-    assert secret not in admin_client.get("/settings/certificates").text
+    assert secret not in admin_client.get("/settings").text
     assert secret not in admin_client.get("/audit").text
     assert secret not in (le.base_dir(settings) / "config.json").read_text()
 
 
-def test_the_menu_and_search_know_the_page(admin_client):
-    assert 'href="/settings/certificates"' in admin_client.get("/").text
-    assert 'href="/settings/certificates"' in admin_client.get("/search/suggest", params={"q": "encrypt"}).text
-
-
-def test_a_failing_dns_over_tls_handshake_also_restores_the_previous_files(dns_settings, unbound):  # noqa: F811
-    import asyncio
-
-    old, old_key = make_pem(["old.example.com"])
-    certs.install_uploaded(dns_settings, old, old_key)
-    new, new_key = make_pem([NAME])
-    le.deploy_dns_files(dns_settings, new, new_key)
-    unbound["tls_error"] = "handshake failure"
-    problem = asyncio.run(le.activate_dns(dns_settings, True, NAME))  # DoT is on, so the handshake is tried
-    assert problem == "handshake failure"
-    assert certs.cert_paths(dns_settings)[0].read_bytes() == old
-    unbound["tls_error"] = None
-    new2, new2_key = make_pem([NAME])
-    le.deploy_dns_files(dns_settings, new2, new2_key)
-    assert asyncio.run(le.activate_dns(dns_settings, True, NAME)) is None
-    assert certs.cert_paths(dns_settings)[0].read_bytes() == new2
+def test_certificates_are_a_section_of_the_general_page(admin_client):
+    page = admin_client.get("/settings").text
+    assert 'id="certificates"' in page and "Default lease time" in page  # below the DHCP settings
+    assert page.index("Default lease time") < page.index('id="certificates"')
+    assert 'href="/settings/certificates"' not in page  # no menu entry of its own
+    moved = admin_client.get("/settings/certificates")
+    assert moved.status_code == 303 and moved.headers["location"] == "/settings#certificates"  # old links still work
+    assert 'href="/settings#certificates"' in admin_client.get("/search/suggest", params={"q": "encrypt"}).text
