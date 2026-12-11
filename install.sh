@@ -93,13 +93,26 @@ if [ "$want_kea" = yes ]; then
     chown root:_kea /etc/kea
     chmod 750 /etc/kea
 
-    # Kea tries to open its sockets once; started before the NICs are up it
-    # serves nothing until reloaded. Start it after the network is online.
-    step "Ordering Kea after network-online.target"
-    install -d /etc/systemd/system/kea-dhcp4-server.service.d
-    printf '[Unit]\nWants=network-online.target\nAfter=network-online.target\n' \
-        > /etc/systemd/system/kea-dhcp4-server.service.d/sandia-network.conf
-    systemctl daemon-reload
+    # Why: by default Kea tries to open its sockets once, at start. On a
+    # container or a slow link the interfaces are still down at that moment
+    # (journal: DHCPSRV_OPEN_SOCKET_FAIL ... the interface eth0 is down, then
+    # DHCP4_OPEN_SOCKETS_FAILED ... attempts: 0 exhausted), so after a reboot
+    # Kea runs but listens on nothing until someone reloads it, e.g. by
+    # pressing Apply. Ordering it After=network-online.target does not help:
+    # Debian's unit already does that and the interfaces are still reported
+    # down. Kea's own retry does (service-sockets-max-retries and
+    # service-sockets-retry-wait-time in Dhcp4.interfaces-config): it keeps
+    # trying for 30 x 5 s and opens the sockets once the interfaces are up.
+    # Sandia writes these on every config it saves; this adds them to a config
+    # written before that, keeping a copy of the original. Values already in
+    # the file are left alone.
+    conf=/etc/kea/kea-dhcp4.conf
+    if [ -f "$conf" ] && ! grep -q service-sockets-max-retries "$conf"; then
+        step "Setting Kea's socket retry in $conf (copy: $conf.before-retry)"
+        cp -p "$conf" "$conf.before-retry"
+        "$dir/.venv/bin/python" -c 'import sys; from sandia.dhcpd.kea import with_socket_retry; p = sys.argv[1]; new = with_socket_retry(open(p).read()); open(p, "w").write(new)' "$conf" \
+            || { echo "Could not set the socket retry; $conf is unchanged." >&2; cp -p "$conf.before-retry" "$conf"; }
+    fi
 fi
 
 # Unbound listens on localhost only until you change it in Sandia (DNS >

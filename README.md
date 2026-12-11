@@ -173,7 +173,7 @@ To try the `beta` branch on a new machine or on one that already runs `main`, se
 
 Symptom: after a reboot Kea only serves once you press Apply. The cause is boot order, not Sandia: Kea starts before its network interfaces are up and, with its default of one attempt, gives up opening its sockets. The journal shows `DHCPSRV_OPEN_SOCKET_FAIL ... the interface eth0 is down` and `maximum number of open service sockets attempts: 0, has been exhausted`. Apply "fixes" it because the reload opens the sockets again.
 
-Sandia handles it from two sides. `install.sh` starts Kea after `network-online.target` (a drop-in at `/etc/systemd/system/kea-dhcp4-server.service.d/sandia-network.conf`), and every configuration Sandia saves sets `service-sockets-max-retries` (30) and `service-sockets-retry-wait-time` (5000 ms) in `interfaces-config`, so Kea keeps trying for 2.5 minutes. Values you already set in the file are kept. On a machine installed earlier, rerun `install.sh` and apply any change once.
+Debian already starts Kea after `network-online.target`, and that is not enough: in a container the interfaces are still reported down at that moment. The fix is on Kea's side. `interfaces-config` gets `service-sockets-max-retries` (30) and `service-sockets-retry-wait-time` (5000 ms), so Kea keeps trying for 2.5 minutes and opens its sockets once the interfaces are up. Every configuration Sandia saves sets them, and `install.sh` adds them to an existing `/etc/kea/kea-dhcp4.conf` (the original is kept as `kea-dhcp4.conf.before-retry`). Values you already set in the file are kept. Check with `ss -lunp | grep ':67'` after a boot.
 
 ## Performance
 

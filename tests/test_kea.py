@@ -164,6 +164,13 @@ def test_writes_keep_retrying_sockets_for_boot_time_nic_delay():
     assert block["service-sockets-max-retries"] == 30
 
 
+def test_with_socket_retry_changes_only_the_interfaces_block():
+    text = KEA_CONF.read_text()
+    new = kea.with_socket_retry(text)
+    assert new.replace(', "service-sockets-max-retries": 30, "service-sockets-retry-wait-time": 5000', "") == text
+    assert kea.with_socket_retry(new) == new
+
+
 def test_socket_retry_values_set_by_the_admin_are_kept():
     text = KEA_CONF.read_text().replace('"interfaces": [ "eth0" ]', '"interfaces": [ "eth0" ], "service-sockets-max-retries": 3')
     block = json.loads(kea.to_plain_json(kea.set_kea_interfaces(text, ["eth0"])))["Dhcp4"]["interfaces-config"]

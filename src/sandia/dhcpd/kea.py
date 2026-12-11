@@ -429,6 +429,15 @@ def _retry_socket_open(dhcp4: dict) -> None:
         block.setdefault("service-sockets-retry-wait-time", 5000)
 
 
+def with_socket_retry(text: str) -> str:
+    """The config text with the socket retry added, for install.sh to fix a
+    config written before Sandia did this."""
+    old = _load_for_write(text)
+    new = copy.deepcopy(old)
+    _retry_socket_open(new.setdefault("Dhcp4", {}))
+    return patch_json(text, old, new)
+
+
 def set_kea_interfaces(text: str, interfaces: list[str]) -> str:
     old = _load_for_write(text)
     new = copy.deepcopy(old)
