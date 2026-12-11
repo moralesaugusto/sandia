@@ -72,6 +72,12 @@ def _network(network: str, netmask: str) -> ipaddress.IPv4Network | None:
         return None
 
 
+def utilization_level(used: int, total: int) -> str:
+    """The same thresholds as utilization_color, as a word for the label next to the bar."""
+    pct = used / total * 100 if total else 0
+    return "critical" if pct >= 90 else "high" if pct >= 70 else "normal"
+
+
 def utilization_color(used: int, total: int) -> str:
     """Tailwind bg-* class for a utilization bar, color-coded like most IPAM
     tools: green under 70%, amber 70-90%, red above 90%."""

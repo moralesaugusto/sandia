@@ -1,0 +1,29 @@
+{% if error %}
+<p class="text-sm text-amber-300">{{ _("Speed is unavailable: {error}", error=error) }}</p>
+{% elif rows %}
+<table class="w-full text-sm">
+  <thead class="text-xs uppercase tracking-wide text-slate-500 text-left"><tr>
+    <th class="py-1 pr-3 font-medium">{{ _("Upstream") }}</th>
+    <th class="py-1 pr-3 font-medium w-1/2">{{ _("Now") }}</th>
+    <th class="py-1 font-medium text-right">{{ _("Average, {range}", range=range) }}</th>
+  </tr></thead>
+  <tbody class="divide-y divide-slate-800">
+    {% for r in rows %}
+    <tr>
+      <td class="py-1.5 pr-3 font-mono">{{ r.server }}{% if r.label %} <span class="text-xs text-slate-500 font-sans">{{ r.label }}</span>{% endif %}</td>
+      <td class="py-1.5 pr-3">
+        {% if r.rtt_ms is none %}<span class="text-slate-500">{{ _("no recent estimate") }}</span>
+        {% elif r.rtt_ms >= timeout_ms %}<span class="text-red-400">{{ _("not answering") }}</span>
+        {% else %}
+        <div class="flex items-center gap-2"><div class="h-2 rounded-sm bg-emerald-400" style="width: {{ [3, (r.rtt_ms / slowest * 100) | round] | max }}%"></div><span class="text-slate-200 whitespace-nowrap">{{ r.rtt_ms }} ms</span></div>
+        {% endif %}
+      </td>
+      <td class="py-1.5 text-right text-slate-300">{% if r.average_ms is not none %}{{ "%.0f" % r.average_ms }} ms <span class="text-xs text-slate-500">({{ r.samples }})</span>{% else %}-{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+<p class="text-xs text-slate-500 mt-2">{{ _("Updates every 10 seconds. The average comes from one reading per minute (the number of readings in brackets).") }}</p>
+{% else %}
+<p class="text-sm text-slate-500">{{ _("No upstream resolver has been used yet. Speed is measured for forwarded queries; a resolver without forwarders talks to the root servers directly.") }}</p>
+{% endif %}

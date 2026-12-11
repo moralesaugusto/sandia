@@ -1,8 +1,20 @@
 {% from "base.html" import icon with context %}
+{% macro pager() %}
+<div class="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500 my-2">
+  <span>{% if total %}{{ _("Showing {first}-{last} of {total} matching queries.", first=first, last=last_row, total=total) }}{% endif %}</span>
+  {% if pages > 1 %}
+  <span class="flex items-center gap-2">
+    <button type="button" {% if page <= 1 %}disabled{% endif %} hx-get="/dns/queries/table" hx-include="#dns-filter-form" hx-vals='{"page": {{ page - 1 }}}' hx-target="#dns-table" hx-swap="innerHTML" class="px-2 py-1 rounded-md bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none">{{ _("Previous") }}</button>
+    <span>{{ _("Page {page} of {pages}", page=page, pages=pages) }}</span>
+    <button type="button" {% if page >= pages %}disabled{% endif %} hx-get="/dns/queries/table" hx-include="#dns-filter-form" hx-vals='{"page": {{ page + 1 }}}' hx-target="#dns-table" hx-swap="innerHTML" class="px-2 py-1 rounded-md bg-slate-800 text-slate-200 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none">{{ _("Next") }}</button>
+  </span>
+  {% endif %}
+</div>
+{% endmacro %}
 {% if log_unavailable %}
 <div class="flex items-center gap-3 px-4 py-4 text-sm text-slate-500 bg-slate-900 border border-slate-800 rounded-xl">{{ icon('warning', 'w-5 h-5 text-slate-600 shrink-0') }} {{ log_unavailable }}</div>
 {% else %}
-<p class="text-xs text-slate-500 mb-2">{% if total > max_rows %}{{ _("Showing the newest {shown} of {total} matching queries.", shown=max_rows, total=total) }}{% elif total == 1 %}{{ _("1 matching query.") }}{% else %}{{ _("{n} matching queries.", n=total) }}{% endif %}</p>
+{{ pager() }}
 <div class="overflow-x-auto rounded-xl border border-slate-800">
 <table class="w-full text-sm bg-slate-900">
   <thead class="bg-slate-800/70 text-slate-400 text-xs uppercase"><tr>
@@ -38,4 +50,5 @@
   </tbody>
 </table>
 </div>
+{{ pager() if pages > 1 else '' }}
 {% endif %}

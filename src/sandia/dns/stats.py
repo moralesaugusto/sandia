@@ -12,8 +12,9 @@ from itertools import pairwise
 from sqlmodel import Session, col, select
 
 from ..models import DnsStatSample
-from . import retention
+from . import retention, speed
 from .ctrl import UnboundControlError, run_control
+from .querylog import DnsQuery
 
 SAMPLE_INTERVAL = 60
 RCODES = ("NOERROR", "NXDOMAIN", "SERVFAIL", "REFUSED", "FORMERR")
@@ -108,6 +109,7 @@ def record_sample(
             nxdomain=int(stats.get("num.answer.rcode.NXDOMAIN", 0)),
             servfail=int(stats.get("num.answer.rcode.SERVFAIL", 0)),
             refused=int(stats.get("num.answer.rcode.REFUSED", 0)),
+            blocked=int(sum(v for k, v in stats.items() if k.startswith("num.rpz.action."))),
         )
     )
     for old in session.exec(
@@ -125,7 +127,47 @@ FIELDS = (
     "nxdomain",
     "servfail",
     "refused",
+    "blocked",
 )
+
+# The coloured parts of a bar, bottom to top; they add up to the queries.
+SEGMENTS = ("allowed", "cached", "nxdomain", "blocked", "failed")
+
+
+def _segments(bucket: dict) -> dict:
+    """Split a bucket of counter deltas into SEGMENTS. Unbound counts blocklist
+    answers as NXDOMAIN too, so they are taken out of that part, and
+    what no counter explains is an answer resolved normally."""
+    queries = bucket["queries"]
+    blocked = min(bucket["blocked"], queries)
+    failed = min(bucket["servfail"] + bucket["refused"], queries - blocked)
+    nxdomain = min(max(0, bucket["nxdomain"] - blocked), queries - blocked - failed)
+    cached = min(bucket["cachehits"], queries - blocked - failed - nxdomain)
+    bucket.update(blocked=blocked, failed=failed, nxdomain=nxdomain, cached=cached)
+    bucket["allowed"] = queries - blocked - failed - nxdomain - cached
+    return bucket
+
+
+def log_history(queries: list[DnsQuery], since: float, buckets: int = 60) -> list[dict]:
+    """The same bars from the query log, exact for every part including
+    custom rules; used for the last hour, where the log is complete."""
+    width = max(60.0, (time.time() - since) / buckets)
+    out = [{"start": since + i * width, "queries": 0, **dict.fromkeys(SEGMENTS, 0)} for i in range(buckets)]
+    for query in queries:
+        if query.epoch < since:
+            continue
+        bucket = out[min(buckets - 1, int((query.epoch - since) // width))]
+        if query.blocked_by:
+            part = "blocked"
+        elif query.rcode in ("SERVFAIL", "REFUSED"):
+            part = "failed"
+        elif query.rcode == "NXDOMAIN":
+            part = "nxdomain"
+        else:
+            part = "cached" if query.cached else "allowed"
+        bucket[part] += 1
+        bucket["queries"] += 1
+    return out
 
 
 def history(session: Session, since: float, buckets: int = 48) -> list[dict]:
@@ -154,7 +196,7 @@ def history(session: Session, since: float, buckets: int = 48) -> list[dict]:
             out[index][name] += (
                 now_value if restarted or now_value < before else now_value - before
             )
-    return out
+    return [_segments(bucket) for bucket in out]
 
 
 async def sample_forever(settings, engine) -> None:
@@ -163,7 +205,9 @@ async def sample_forever(settings, engine) -> None:
         try:
             stats = await read_stats(settings)
             with Session(engine) as session:
-                record_sample(session, stats, keep_days=retention.get(settings))
+                keep = retention.get(settings)
+                record_sample(session, stats, keep_days=keep)
+                speed.record_speeds(session, await speed.read_speeds(settings), int(time.time()), keep)
         except UnboundControlError:
             pass  # Unbound is down or not installed; the Overview page says so
         await asyncio.sleep(SAMPLE_INTERVAL)

@@ -33,6 +33,12 @@ async def run_control(settings: Settings, *args: str) -> str:
                 )
             )
             return text
+        if args[:1] == ("dump_infra",):
+            return (
+                "1.1.1.1@853 . ttl 899 ping 9 var 6 rtt 31 rto 55 tA 0 tAAAA 0 tother 0 ednsknown 0 edns 0 delay 0 lame dnssec 0 rec 0 A 0 other 0\n"
+                "9.9.9.9@853 . ttl 899 ping 14 var 9 rtt 52 rto 88 tA 0 tAAAA 0 tother 0 ednsknown 0 edns 0 delay 0 lame dnssec 0 rec 0 A 0 other 0\n"
+                "8.8.8.8@853 . ttl 899 ping 22 var 21 rtt 96 rto 180 tA 0 tAAAA 0 tother 0 ednsknown 0 edns 0 delay 0 lame dnssec 0 rec 0 A 0 other 0\n"
+            )
         if args[:1] == ("list_auth_zones",):  # every enabled blocklist counts as loaded
             from .config_file import parse_dns_config
 

@@ -1,6 +1,7 @@
 import ipaddress
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Request, UploadFile
@@ -23,7 +24,7 @@ from ..dhcpd.apply import (
 from ..dhcpd.backend import load_current_leases, load_lease_records
 from ..dhcpd.parser import ParseError
 from ..diff import unified_diff_lines
-from ..dns import certs, leasesync, lists, retention, rules, upstreams
+from ..dns import certs, leasesync, lists, retention, rules, speed, upstreams
 from ..dns.config_file import parse_dns_config, render_dns_config
 from ..dns.ctrl import UnboundControlError, run_control
 from ..dns.health import check_dns
@@ -45,18 +46,36 @@ from ..dns.querylog import (
     load_dns_queries,
     top,
 )
-from ..dns.stats import history, read_stats, summarize
+from ..dns.stats import SEGMENTS, history, log_history, read_stats, summarize
 from ..dns.target import dns_target
 from ..errors import MissingComponent
 from ..i18n import _
-from ..models import DnsStatSample, User
+from ..models import DnsStatSample, DnsUpstreamSample, User
 from ..pending_changes import propose_change
 from ..rendering import render, set_flash
 from ..security import require_login, require_role
 from ..vendors import lookup_vendor
 
-MAX_ROWS = 500
-RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400}
+PAGE_SIZES = (50, 100, 250, 500)
+DEFAULT_PAGE_SIZE = 250
+PERIODS = {"15m": 900, "1h": 3600, "24h": 86400, "7d": 7 * 86400}
+
+
+def _moment(text: str) -> float | None:
+    """A datetime-local value (server time) as epoch seconds; None when empty or invalid."""
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return None
+
+
+def _window(last: str, since: str, until: str) -> tuple[float | None, float | None]:
+    """The period to show: explicit from/to times win over a quick period."""
+    start, end = _moment(since), _moment(until)
+    if start is None and last in PERIODS:
+        start = time.time() - PERIODS[last]
+    return start, end
+RANGES = {"1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400}
 
 
 def _require_dns(
@@ -109,7 +128,7 @@ def _propose(
     )
 
 
-def _client_names(settings: Settings) -> dict[str, str]:
+def client_names(settings: Settings) -> dict[str, str]:
     return {
         lease.ip: lease.hostname
         for lease in load_current_leases(settings)
@@ -135,7 +154,7 @@ def _reserved_macs(settings: Settings) -> dict[str, str]:
     return reserved
 
 
-def _client_macs(settings: Settings) -> dict[str, str]:
+def client_macs(settings: Settings) -> dict[str, str]:
     """Client address -> MAC: the DHCP reservations (lowest priority), the
     leases copied from another host, the lease history (oldest first), then
     the current leases. A client with none of these has no known MAC."""
@@ -168,8 +187,10 @@ async def overview(
         config_error = None
     except ParseError as exc:
         config, config_error = DnsConfig(), str(exc)
-    series = history(session, time.time() - RANGES[range])
+    since = time.time() - RANGES[range]
+    series = log_history(queries, since) if range == "1h" else history(session, since)
     peak = max((b["queries"] for b in series), default=0)
+    totals = {part: sum(b[part] for b in series) for part in SEGMENTS}
     return render(
         request,
         "dns/overview.html",
@@ -181,6 +202,8 @@ async def overview(
         config_error=config_error,
         series=series,
         peak=peak,
+        totals=totals,
+        answer=speed.answer_times(queries, since),
         range=range,
         ranges=list(RANGES),
         log_unavailable=log_unavailable,
@@ -190,25 +213,50 @@ async def overview(
         top_domains=top([q for q in queries if not q.blocked_by], lambda q: q.name),
         top_blocked=top(blocked, lambda q: q.name),
         top_clients=top(queries, lambda q: q.client),
-        client_names=_client_names(settings),
-        client_macs=_client_macs(settings),
+        client_names=client_names(settings),
+        client_macs=client_macs(settings),
         oui_cached=oui_cache.status(settings.data_dir).cached,
     )
 
 
 def _query_context(
-    request: Request, settings: Settings, q: str, qtype: str, state: str, client: str = "", vendor: str = ""
+    request: Request,
+    settings: Settings,
+    q: str,
+    qtype: str,
+    state: str,
+    client: str = "",
+    vendor: str = "",
+    last: str = "",
+    since: str = "",
+    until: str = "",
+    page: int = 1,
+    per: int = DEFAULT_PAGE_SIZE,
 ) -> dict:
-    queries, unavailable = load_dns_queries(settings)
-    macs = _client_macs(settings)
+    per = per if per in PAGE_SIZES else DEFAULT_PAGE_SIZE
+    start, end = _window(last, since, until)
+    queries, unavailable = load_dns_queries(settings, start, end)
+    macs = client_macs(settings)
     matching = filter_queries(queries, q, qtype, state, macs, lookup_vendor, client, vendor)
+    pages = max(1, -(-len(matching) // per))
+    page = min(max(1, page), pages)
     return {
         "facets": facets(queries, macs, lookup_vendor),
-        "queries": matching[:MAX_ROWS],
+        "queries": matching[(page - 1) * per : page * per],
         "total": len(matching),
-        "max_rows": MAX_ROWS,
+        "page": page,
+        "pages": pages,
+        "per": per,
+        "page_sizes": PAGE_SIZES,
+        "first": (page - 1) * per + 1,
+        "last_row": min(page * per, len(matching)),
+        "periods": list(PERIODS),
+        "server_tz": time.strftime("%Z"),
+        "last": last,
+        "since": since,
+        "until": until,
         "log_unavailable": unavailable,
-        "client_names": _client_names(settings),
+        "client_names": client_names(settings),
         "client_macs": macs,
         "oui_cached": oui_cache.status(settings.data_dir).cached,
     }
@@ -223,6 +271,24 @@ async def health(
     return render(request, "dns/_health.html", user=user, findings=await check_dns(settings))
 
 
+@router.get("/speed")
+async def upstream_speed(
+    request: Request,
+    range: str = "24h",
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+    session: Session = Depends(get_session),
+):
+    range = range if range in RANGES else "24h"
+    try:
+        speeds, error = await speed.read_speeds(settings), None
+    except UnboundControlError as exc:
+        speeds, error = {}, str(exc)
+    rows = speed.rows(session, speeds, time.time() - RANGES[range])
+    slowest = max((r.rtt_ms or r.average_ms or 0 for r in rows), default=0)
+    return render(request, "dns/_speed.html", user=user, rows=rows, slowest=slowest, error=error, range=range, timeout_ms=speed.TIMEOUT_MS)
+
+
 @router.get("/queries")
 async def query_log(
     request: Request,
@@ -231,10 +297,15 @@ async def query_log(
     state: str = "",
     client: str = "",
     vendor: str = "",
+    last: str = "",
+    since: str = "",
+    until: str = "",
+    page: int = 1,
+    per: int = DEFAULT_PAGE_SIZE,
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
-    context = _query_context(request, settings, q, qtype, state, client, vendor)
+    context = _query_context(request, settings, q, qtype, state, client, vendor, last, since, until, page, per)
     return render(
         request,
         "dns/queries.html",
@@ -259,6 +330,11 @@ async def query_table(
     state: str = "",
     client: str = "",
     vendor: str = "",
+    last: str = "",
+    since: str = "",
+    until: str = "",
+    page: int = 1,
+    per: int = DEFAULT_PAGE_SIZE,
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
@@ -266,7 +342,7 @@ async def query_table(
         request,
         "dns/_queries_table.html",
         user=user,
-        **_query_context(request, settings, q, qtype, state, client, vendor),
+        **_query_context(request, settings, q, qtype, state, client, vendor, last, since, until, page, per),
     )
 
 
@@ -306,7 +382,7 @@ async def context_menu(
     verdict = None
     if name:
         verdict = rules.evaluate(name, _load(settings).rules)
-    names = _client_names(settings)
+    names = client_names(settings)
     leases = (
         {lease.ip: lease for lease in load_current_leases(settings)} if client else {}
     )
@@ -915,6 +991,7 @@ async def stats_reset(
         set_flash(request, _("Reset failed: {error}", error=str(exc)), kind="error")
         return RedirectResponse(destination, status_code=303)
     session.exec(delete(DnsStatSample))
+    session.exec(delete(DnsUpstreamSample))
     session.commit()
     clear_log(settings)
     log_action(session, request, user, "dns_stats_reset", "")
@@ -982,7 +1059,6 @@ async def settings_page(
     cert_path = (
         Path(config.tls_cert) if config.tls_cert else certs.cert_paths(settings)[0]
     )
-    target = dns_target(settings)
     return render(
         request,
         "dns/settings.html",
@@ -1009,9 +1085,6 @@ async def settings_page(
         key_pem=certs.read_pem(Path(config.tls_key) if config.tls_key else certs.cert_paths(settings)[1])
         if user.role == "admin"
         else "",
-        status=await service_status(settings, target),
-        enabled=await service_is_enabled(settings, target),
-        service_name=settings.unbound_service_name,
     )
 
 
@@ -1201,7 +1274,40 @@ async def service_action(
         else _("{action} failed: {error}", action=action, error=result.stderr),
         kind="success" if result.ok else "error",
     )
-    return RedirectResponse("/dns/settings", status_code=303)
+    return RedirectResponse("/dns/service", status_code=303)
+
+
+@router.get("/service")
+async def service_page(
+    request: Request,
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    target = dns_target(settings)
+    return render(
+        request,
+        "dns/service.html",
+        user=user,
+        status=await service_status(settings, target),
+        enabled=await service_is_enabled(settings, target),
+        service_name=settings.unbound_service_name,
+    )
+
+
+@router.get("/service/status")
+async def service_status_partial(
+    request: Request,
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    target = dns_target(settings)
+    return render(
+        request,
+        "service/_status.html",
+        user=user,
+        status=await service_status(settings, target),
+        enabled=await service_is_enabled(settings, target),
+    )
 
 
 @router.get("/raw")

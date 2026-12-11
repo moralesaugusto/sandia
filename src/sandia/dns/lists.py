@@ -82,6 +82,14 @@ def load_state(settings: Settings) -> ListState:
     return state
 
 
+def blocked_names(settings: Settings, config) -> int:
+    """Rules in the blocklists that are switched on, as Sandia counted them
+    when it last downloaded each list."""
+    state = load_state(settings)
+    slugs = [b.name.removesuffix(ZONE_SUFFIX) for b in config.blocklists if b.enabled and b.managed]
+    return sum(state.lists[slug].rules for slug in slugs if slug in state.lists)
+
+
 def offer_defaults(settings: Settings, config) -> None:
     """Adds the default lists, switched off, to a configuration that lacks them
     (an install from before they existed) unless the user removed them."""

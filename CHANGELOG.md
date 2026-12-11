@@ -6,6 +6,14 @@ All notable changes to this project are documented here.
 
 ### Added
 - The DNS query log and overview show the MAC address and vendor of clients that have a DHCP reservation, even without a lease on record.
+- DNS overview: the "Queries over time" bars are split by colour into allowed, cached, NXDOMAIN, blocked and failed, with a legend and totals, and there is a new last hour (1h) range counted minute by minute from the query log. For longer ranges "blocked" counts blocklist answers only (Unbound keeps no counter for custom rules).
+- DNS overview: an Upstream speed card shows each upstream resolver's round-trip time as Unbound measures it (`unbound-control dump_infra`), refreshed every 10 seconds, with the average over the selected range from one reading per minute; and an Answer time tile (average, p95, cached and not cached) from the query log.
+- Dashboard: DNS tiles next to the DHCP ones (service, queries, blocked in the last hour, cache hit ratio, answer time, fastest upstream) and a Memory section with the resident memory of Sandia, Kea and Unbound, the machine's free memory and how many blocked names Unbound holds. Every tile links to the page with the detail.
+- DNS query log: filter by date and time (From and To, in server time, or a quick period of 15 minutes, an hour, 24 hours or 7 days; the journal is asked only for that part) and page through the results, 250 rows per page by default (50, 100 or 500 can be chosen), with Previous and Next and the filters kept across pages.
+- Dashboard: coloured sections (DHCP green, DNS pink, Memory in the brand colours), icon badges on the DNS tiles, a bar of how the last hour's answers were split (allowed, cached, NXDOMAIN, blocked, failed) with a link to each, a bar of how the machine's memory is split between Sandia, Kea, Unbound, everything else and what is free, a Normal, High or Critical label on each subnet bar, and a coloured dot on each recent activity entry (failures red, removals and resets amber).
+- Wall of Shame: a DNS part below the abandoned leases with the most blocked clients, the chattiest clients, the same name asked again and again by one client, and the clients with the most failed lookups (NXDOMAIN, SERVFAIL, REFUSED). Plain counts from the query log for the same 24 hours, 7 days or all available, each count linking to the matching queries.
+- Sidebar: Reservations, Leases and Interfaces are grouped under a new DHCP menu. Advanced Settings gains DNS Raw Config and DNS Service (the Unbound status, restart and enable at boot, moved from DNS > Settings); the existing entries are now called DHCP Raw Config and DHCP Service.
+- The Dashboard says it is a front end for Kea DHCPv4 and the Unbound resolver; the backend badge beside the logo in the sidebar is gone.
 
 ## 1.6.0
 

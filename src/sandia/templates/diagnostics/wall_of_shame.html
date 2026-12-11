@@ -14,11 +14,17 @@
 -
 {% endif %}
 {% endmacro %}
+{% macro dns_client(ip) %}
+<a href="/dns/queries?client={{ ip | urlencode }}{% if dns.period %}&last={{ dns.period }}{% endif %}" class="hover:text-emerald-400"><span class="font-mono">{{ ip }}</span>{% if dns.names.get(ip) %} <span class="text-slate-500">{{ dns.names[ip] }}</span>{% endif %}</a>
+{% endmacro %}
+{% macro dns_mac(ip) %}{% set mac = dns.macs.get(ip) %}{% if mac %}<a href="/devices/{{ mac | urlencode }}" class="font-mono text-xs text-slate-400 hover:text-emerald-400">{{ mac }}</a>{% set v = mac | vendor %}{% if v %} <span class="text-xs text-slate-500">{{ v }}</span>{% endif %}{% else %}<span class="text-slate-600">-</span>{% endif %}{% endmacro %}
+{% macro dns_heading(title) %}<h3 class="flex items-center gap-2 text-sm font-semibold text-slate-400 uppercase tracking-wide mb-3 mt-8"><span class="w-1 h-4 rounded-full bg-pink-400"></span>{{ title }}</h3>{% endmacro %}
+{% macro dns_empty(text) %}<div class="flex items-center gap-3 px-4 py-4 text-sm text-slate-500 bg-slate-900 border border-slate-800 rounded-xl">{{ icon('inbox', 'w-5 h-5 text-slate-600 shrink-0') }} {{ text }}</div>{% endmacro %}
 {% macro when(ts) %}{{ ts.strftime('%Y-%m-%d %H:%M') if ts else _('unknown') }}{% endmacro %}
 
 <div class="mb-6">
   <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('diagnose', 'w-5 h-5 text-slate-500') }} {{ _("Wall of Shame") }}</h1>
-  <p class="text-sm text-slate-500 mt-1">{{ _("DHCPNAK offenders, IP hoppers, and abandoned leases - a plain count of what Sandia's own DHCP data already shows, nothing inferred.") }}</p>
+  <p class="text-sm text-slate-500 mt-1">{{ _("DHCPNAK offenders, IP hoppers, abandoned leases and the DNS clients that stand out - a plain count of what Sandia's own DHCP data and DNS query log already show, nothing inferred.") }}</p>
 </div>
 
 <div class="flex items-center gap-2 mb-6">
@@ -129,5 +135,89 @@
   </tbody>
 </table>
 </div>
+{% endif %}
+{% if dns %}
+<h2 class="flex items-center gap-2 text-sm font-semibold text-slate-400 uppercase tracking-wide mb-1 mt-10"><span class="w-1 h-4 rounded-full bg-pink-400"></span>{{ _("DNS") }}</h2>
+<p class="text-xs text-slate-500 mb-2">{{ _("From the DNS query log: {n} queries in this period. The log only holds what the system journal still has.", n=dns.total) }}</p>
+{% if dns.unavailable %}
+<div class="flex items-center gap-3 px-4 py-4 text-sm text-slate-500 bg-slate-900 border border-slate-800 rounded-xl">{{ icon('warning', 'w-5 h-5 text-slate-600 shrink-0') }} {{ dns.unavailable }}</div>
+{% else %}
+
+{{ dns_heading(_("Most blocked clients")) }}
+{% if not dns.blocked %}{{ dns_empty(_("Nothing was blocked in this period.")) }}{% else %}
+<div class="overflow-x-auto rounded-xl border border-slate-800"><table class="w-full text-sm bg-slate-900">
+  <thead class="bg-slate-800/70 text-slate-400 text-xs uppercase"><tr>
+    <th class="text-left px-3 py-2">{{ _("Client") }}</th><th class="text-left px-3 py-2">{{ _("MAC address") }}</th>
+    <th class="text-left px-3 py-2">{{ _("Blocked") }}</th><th class="text-left px-3 py-2">{{ _("Of its queries") }}</th>
+  </tr></thead>
+  <tbody class="divide-y divide-slate-800">
+    {% for row in dns.blocked %}
+    <tr class="hover:bg-slate-800/60 cursor-context-menu" oncontextmenu="openContextMenu(event, '/dns/menu?client={{ row.client | urlencode }}')">
+      <td class="px-3 py-2">{{ dns_client(row.client) }}</td><td class="px-3 py-2">{{ dns_mac(row.client) }}</td>
+      <td class="px-3 py-2 font-medium text-pink-400"><a href="/dns/queries?client={{ row.client | urlencode }}&state=blocked{% if dns.period %}&last={{ dns.period }}{% endif %}" class="hover:underline">{{ row.count }}</a></td>
+      <td class="px-3 py-2 text-slate-400">{{ "%.0f%%" % (row.share * 100) }} <span class="text-slate-600">({{ row.queries }})</span></td>
+    </tr>
+    {% endfor %}
+  </tbody></table></div>
+{% endif %}
+
+{{ dns_heading(_("Chattiest clients")) }}
+{% if not dns.chatty %}{{ dns_empty(_("No queries in this period.")) }}{% else %}
+<div class="overflow-x-auto rounded-xl border border-slate-800"><table class="w-full text-sm bg-slate-900">
+  <thead class="bg-slate-800/70 text-slate-400 text-xs uppercase"><tr>
+    <th class="text-left px-3 py-2">{{ _("Client") }}</th><th class="text-left px-3 py-2">{{ _("MAC address") }}</th>
+    <th class="text-left px-3 py-2">{{ _("Queries") }}</th><th class="text-left px-3 py-2">{{ _("Share of all queries") }}</th>
+  </tr></thead>
+  <tbody class="divide-y divide-slate-800">
+    {% for row in dns.chatty %}
+    <tr class="hover:bg-slate-800/60 cursor-context-menu" oncontextmenu="openContextMenu(event, '/dns/menu?client={{ row.client | urlencode }}')">
+      <td class="px-3 py-2">{{ dns_client(row.client) }}</td><td class="px-3 py-2">{{ dns_mac(row.client) }}</td>
+      <td class="px-3 py-2 font-medium text-sky-400">{{ row.count }}</td>
+      <td class="px-3 py-2 text-slate-400">{{ "%.0f%%" % (row.share * 100) }}</td>
+    </tr>
+    {% endfor %}
+  </tbody></table></div>
+{% endif %}
+
+{{ dns_heading(_("Same question, again and again")) }}
+{% if not dns.repeaters %}{{ dns_empty(_("No client asked for the same name three times or more.")) }}{% else %}
+<div class="overflow-x-auto rounded-xl border border-slate-800"><table class="w-full text-sm bg-slate-900">
+  <thead class="bg-slate-800/70 text-slate-400 text-xs uppercase"><tr>
+    <th class="text-left px-3 py-2">{{ _("Client") }}</th><th class="text-left px-3 py-2">{{ _("Domain") }}</th>
+    <th class="text-left px-3 py-2">{{ _("Times asked") }}</th><th class="text-left px-3 py-2">{{ _("Answer") }}</th>
+  </tr></thead>
+  <tbody class="divide-y divide-slate-800">
+    {% for row in dns.repeaters %}
+    <tr class="hover:bg-slate-800/60 cursor-context-menu" oncontextmenu="openContextMenu(event, '/dns/menu?name={{ row.name | urlencode }}&client={{ row.client | urlencode }}')">
+      <td class="px-3 py-2">{{ dns_client(row.client) }}</td>
+      <td class="px-3 py-2 font-mono break-words"><a href="/dns/queries?q={{ row.name | urlencode }}&client={{ row.client | urlencode }}{% if dns.period %}&last={{ dns.period }}{% endif %}" class="hover:text-emerald-400">{{ row.name }}</a></td>
+      <td class="px-3 py-2 font-medium text-amber-400">{{ row.count }}</td>
+      <td class="px-3 py-2">{% if row.blocked %}<span class="px-2 py-0.5 rounded-full text-xs bg-pink-950 text-pink-400">{{ _("Blocked") }}</span>{% else %}<span class="text-slate-500 text-xs">{{ _("Not blocked") }}</span>{% endif %}</td>
+    </tr>
+    {% endfor %}
+  </tbody></table></div>
+{% endif %}
+
+{{ dns_heading(_("Most failed lookups")) }}
+{% if not dns.failures %}{{ dns_empty(_("No failed lookups in this period.")) }}{% else %}
+<div class="overflow-x-auto rounded-xl border border-slate-800"><table class="w-full text-sm bg-slate-900">
+  <thead class="bg-slate-800/70 text-slate-400 text-xs uppercase"><tr>
+    <th class="text-left px-3 py-2">{{ _("Client") }}</th><th class="text-left px-3 py-2">{{ _("MAC address") }}</th>
+    <th class="text-left px-3 py-2">NXDOMAIN</th><th class="text-left px-3 py-2">SERVFAIL</th><th class="text-left px-3 py-2">REFUSED</th>
+    <th class="text-left px-3 py-2">{{ _("Of its queries") }}</th>
+  </tr></thead>
+  <tbody class="divide-y divide-slate-800">
+    {% for row in dns.failures %}
+    <tr class="hover:bg-slate-800/60 cursor-context-menu" oncontextmenu="openContextMenu(event, '/dns/menu?client={{ row.client | urlencode }}')">
+      <td class="px-3 py-2">{{ dns_client(row.client) }}</td><td class="px-3 py-2">{{ dns_mac(row.client) }}</td>
+      <td class="px-3 py-2 {% if row.nxdomain %}text-amber-400 font-medium{% else %}text-slate-600{% endif %}"><a href="/dns/queries?client={{ row.client | urlencode }}&state=nxdomain{% if dns.period %}&last={{ dns.period }}{% endif %}" class="hover:underline">{{ row.nxdomain }}</a></td>
+      <td class="px-3 py-2 {% if row.servfail %}text-red-400 font-medium{% else %}text-slate-600{% endif %}"><a href="/dns/queries?client={{ row.client | urlencode }}&state=servfail{% if dns.period %}&last={{ dns.period }}{% endif %}" class="hover:underline">{{ row.servfail }}</a></td>
+      <td class="px-3 py-2 {% if row.refused %}text-red-400 font-medium{% else %}text-slate-600{% endif %}"><a href="/dns/queries?client={{ row.client | urlencode }}&state=refused{% if dns.period %}&last={{ dns.period }}{% endif %}" class="hover:underline">{{ row.refused }}</a></td>
+      <td class="px-3 py-2 text-slate-400">{{ "%.0f%%" % (row.share * 100) }} <span class="text-slate-600">({{ row.queries }})</span></td>
+    </tr>
+    {% endfor %}
+  </tbody></table></div>
+{% endif %}
+{% endif %}
 {% endif %}
 {% endblock %}

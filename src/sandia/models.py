@@ -55,3 +55,12 @@ class DnsStatSample(SQLModel, table=True):
     nxdomain: int
     servfail: int
     refused: int
+    blocked: int = 0  # answers given by a blocklist (num.rpz.action.*); custom rules are not counted by Unbound
+
+
+class DnsUpstreamSample(SQLModel, table=True):
+    # One upstream resolver's round-trip time as Unbound estimates it (dns/speed.py).
+    id: int | None = Field(default=None, primary_key=True)
+    ts: int = Field(index=True)
+    server: str
+    rtt_ms: int

@@ -14,7 +14,7 @@
 <div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("Query logging is off in the DNS settings, so no new queries are recorded.") }}</div>
 {% endif %}
 <form id="dns-filter-form" class="flex flex-wrap items-center gap-3 mb-4" hx-get="/dns/queries/table" hx-target="#dns-table" hx-swap="innerHTML"
-  hx-trigger="keyup changed delay:300ms from:input[name='q'], search from:input[name='q'], change from:select">
+  hx-trigger="keyup changed delay:300ms from:input[name='q'], search from:input[name='q'], change from:select, change from:input[type='datetime-local']">
   {% if not oui_cached %}<p class="w-full text-xs text-slate-500">{{ _("Vendor names come from a short built-in list. Download the full IEEE registry with Update OUI database on the About page.") }} <a href="/about" class="text-emerald-400 hover:underline">{{ _("About") }}</a></p>{% endif %}
   <div class="relative w-full max-w-sm">
     <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">{{ icon('search', 'w-4 h-4') }}</span>
@@ -36,6 +36,16 @@
     <option value="">{{ _("All types") }}</option>
     {% for t in qtypes %}<option value="{{ t }}" {% if qtype == t %}selected{% endif %}>{{ t }}</option>{% endfor %}
   </select>
+  <select name="last" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm" title="{{ _('Quick period, counted back from now. A From time below overrides it.') }}">
+    <option value="">{{ _("Any time") }}</option>
+    {% for p, name in [("15m", _("Last 15 minutes")), ("1h", _("Last hour")), ("24h", _("Last 24 hours")), ("7d", _("Last 7 days"))] %}<option value="{{ p }}" {% if last == p %}selected{% endif %}>{{ name }}</option>{% endfor %}
+  </select>
+  <label class="flex items-center gap-1.5 text-xs text-slate-500">{{ _("From") }} <input type="datetime-local" name="since" value="{{ since }}" class="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-sm text-slate-200"></label>
+  <label class="flex items-center gap-1.5 text-xs text-slate-500">{{ _("To") }} <input type="datetime-local" name="until" value="{{ until }}" class="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-sm text-slate-200"></label>
+  <select name="per" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm" title="{{ _('Rows per page') }}">
+    {% for n in page_sizes %}<option value="{{ n }}" {% if per == n %}selected{% endif %}>{{ _("{n} per page", n=n) }}</option>{% endfor %}
+  </select>
+  <p class="w-full text-xs text-slate-500">{{ _("From and To are server time ({tz}). Only what the system journal still holds can be shown.", tz=server_tz) }}</p>
 </form>
 <div id="dns-table">{% include "dns/_queries_table.html" %}</div>
 {% endblock %}

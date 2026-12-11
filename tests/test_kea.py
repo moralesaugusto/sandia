@@ -339,7 +339,8 @@ async def test_kea_service_control_uses_kea_unit(clean_env, monkeypatch):
 def test_read_views_render(admin_client, path):
     response = admin_client.get(path)
     assert response.status_code == 200, response.text
-    assert "Kea DHCPv4" in response.text or path.endswith("/menu")
+    if path in ("/", "/about"):  # the backend's name is on the dashboard and the About page, not in the sidebar
+        assert "Kea DHCPv4" in response.text
 
 
 def _kea_config(settings) -> dict:

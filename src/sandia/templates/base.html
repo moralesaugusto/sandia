@@ -30,6 +30,7 @@
             emerald: { 400: 'var(--emerald-400)' },
             amber: { 400: 'var(--amber-400)' },
             red: { 400: 'var(--red-400)' },
+            sky: { 400: 'var(--sky-400)' },
           },
         },
       },
@@ -42,14 +43,14 @@
       --slate-50: #f8fafc; --slate-100: #f1f5f9; --slate-200: #e2e8f0; --slate-300: #cbd5e1;
       --slate-400: #94a3b8; --slate-500: #64748b; --slate-600: #475569; --slate-700: #334155;
       --slate-800: #1e293b; --slate-900: #0f172a; --slate-950: #020617;
-      --pink-400: #f472b6; --emerald-400: #34d399; --amber-400: #fbbf24; --red-400: #f87171;
+      --pink-400: #f472b6; --emerald-400: #34d399; --amber-400: #fbbf24; --red-400: #f87171; --sky-400: #38bdf8;
     }
     html.light {
       color-scheme: light;
       --slate-50: #020617; --slate-100: #0f172a; --slate-200: #1e293b; --slate-300: #334155;
       --slate-400: #475569; --slate-500: #64748b; --slate-600: #94a3b8; --slate-700: #cbd5e1;
       --slate-800: #e2e8f0; --slate-900: #f1f5f9; --slate-950: #f8fafc;
-      --pink-400: #be185d; --emerald-400: #047857; --amber-400: #b45309; --red-400: #b91c1c;
+      --pink-400: #be185d; --emerald-400: #047857; --amber-400: #b45309; --red-400: #b91c1c; --sky-400: #0369a1;
     }
     body { font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; }
     ::-webkit-scrollbar { width: 10px; height: 10px; }
@@ -203,7 +204,7 @@
           <circle cx="21.5" cy="19" r="1" fill="#1e293b"/>
         </svg>
         <div class="min-w-0">
-          <div class="text-base font-semibold tracking-tight leading-tight">Sandia <span class="ml-1 align-middle rounded px-1.5 py-0.5 text-[10px] font-medium bg-slate-800 text-slate-300 ring-1 ring-inset ring-slate-700" title="SANDIA_DHCP_BACKEND">{{ dhcp_backend.label }}</span></div>
+          <div class="text-base font-semibold tracking-tight leading-tight">Sandia</div>
           <div class="text-[10px] text-slate-500 leading-tight">Somehow, Another Network DHCP Is Alive.</div>
         </div>
       </a>
@@ -228,9 +229,6 @@
           ('/', _('Dashboard'), 'dashboard'),
           ('/devices', _('Devices'), 'devices'),
           ('/subnets', _('Subnets'), 'subnets'),
-          ('/reservations', _('Reservations'), 'reservations'),
-          ('/leases', _('Leases'), 'leases'),
-          ('/interfaces', _('Interfaces'), 'device-network'),
         ] %}
         <a href="{{ href }}" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors {% if request.url.path == href %}bg-gradient-to-r from-pink-600/20 to-emerald-600/20 text-slate-100 ring-1 ring-inset ring-emerald-500/30{% else %}text-slate-400 hover:bg-slate-800 hover:text-slate-100{% endif %}">
           {{ icon(icon_name) }}
@@ -238,15 +236,21 @@
         </a>
         {% endfor %}
         {{ nav_group(
+          _('DHCP'), 'device-server',
+          ['/reservations', '/leases', '/interfaces'],
+          [('/reservations', _('Reservations')), ('/leases', _('Leases')), ('/interfaces', _('Interfaces'))],
+          request.url.path
+        ) }}
+        {{ nav_group(
           _('DNS'), 'globe',
-          ['/dns', '/dns/queries', '/dns/rules', '/dns/blocklists', '/dns/records', '/dns/settings', '/dns/raw', '/dns/integrations'],
+          ['/dns', '/dns/queries', '/dns/rules', '/dns/blocklists', '/dns/records', '/dns/settings', '/dns/integrations'],
           [('/dns', _('Overview')), ('/dns/queries', _('Query Log')), ('/dns/rules', _('Rules')), ('/dns/blocklists', _('Blocklists')), ('/dns/records', _('Rewrites')), ('/dns/settings', _('Settings'))] + ([('/dns/integrations', _('Integrations'))] if user.role == 'admin' else []),
           request.url.path
         ) }}
         {{ nav_group(
           _('Advanced Settings'), 'settings',
-          ['/settings', '/config/raw', '/service', '/backups', '/settings/ai'],
-          [('/settings', _('General')), ('/config/raw', _('Raw Config')), ('/service', _('Service')), ('/backups', _('Backups')), ('/settings/ai', _('AI Settings'))],
+          ['/settings', '/config/raw', '/dns/raw', '/service', '/dns/service', '/backups', '/settings/ai'],
+          [('/settings', _('General')), ('/config/raw', _('DHCP Raw Config'))] + ([('/dns/raw', _('DNS Raw Config'))] if dns_enabled else []) + [('/service', _('DHCP Service'))] + ([('/dns/service', _('DNS Service'))] if dns_enabled else []) + [('/backups', _('Backups')), ('/settings/ai', _('AI Settings'))],
           request.url.path
         ) }}
         {{ nav_group(

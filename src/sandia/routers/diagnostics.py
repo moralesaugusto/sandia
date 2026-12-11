@@ -1,3 +1,4 @@
+import time
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, Request
@@ -18,6 +19,8 @@ from ..diagnostics import (
     scan_config,
 )
 from ..diagnostics.dhcp_log import EVENT_KINDS, DhcpEvent
+from ..dns import shame
+from ..dns.querylog import load_dns_queries
 from ..i18n import _
 from ..models import User
 from ..rendering import render
@@ -29,6 +32,7 @@ from ..wall_of_shame import (
     top_ip_changers,
     top_nak_devices,
 )
+from .dns import client_macs, client_names
 
 router = APIRouter()
 
@@ -87,6 +91,7 @@ async def wall_of_shame_page(
     naks = [] if log_unavailable else top_nak_devices(events, devices, now, window)
     ip_changes = top_ip_changers(lease_history, devices, now, window)
     abandoned = top_abandoned(lease_history, devices, config, now, window)
+    dns = _dns_shame(settings, window) if settings.dns_enabled else None
 
     return render(
         request,
@@ -96,9 +101,28 @@ async def wall_of_shame_page(
         naks=naks,
         ip_changes=ip_changes,
         abandoned=abandoned,
+        dns=dns,
         log_unavailable=log_unavailable,
         has_lease_history=bool(lease_history),
     )
+
+
+def _dns_shame(settings: Settings, window: str) -> dict:
+    """The DNS cards: rankings over the query log for the chosen window."""
+    queries, unavailable = load_dns_queries(settings)
+    queries = shame.in_window(queries, window, time.time())
+    macs = client_macs(settings)
+    return {
+        "unavailable": unavailable,
+        "total": len(queries),
+        "blocked": shame.top_blocked_clients(queries),
+        "chatty": shame.top_chatty_clients(queries),
+        "repeaters": shame.top_repeaters(queries),
+        "failures": shame.top_failure_clients(queries),
+        "names": client_names(settings),
+        "macs": macs,
+        "period": {"24h": "24h", "7d": "7d"}.get(window, ""),  # the query log's quick period for the same window
+    }
 
 
 # The log tail can hold tens of thousands of events; the table shows the

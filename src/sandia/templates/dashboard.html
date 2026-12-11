@@ -1,19 +1,29 @@
 {% extends "base.html" %}
 {% block title %}{{ _('Dashboard') }} - Sandia{% endblock %}
 {% block content %}
+{% macro heading(title, bar, href="") %}
+<h2 class="flex items-center gap-2 text-sm font-semibold text-slate-400 uppercase tracking-wide mb-3"><span class="w-1 h-4 rounded-full {{ bar }}"></span>{% if href %}<a href="{{ href }}" class="hover:text-emerald-400">{{ title }}</a>{% else %}{{ title }}{% endif %}</h2>
+{% endmacro %}
+{% set badge = {"emerald": "from-emerald-500/20 to-emerald-500/5 text-emerald-400", "pink": "from-pink-500/20 to-pink-500/5 text-pink-400", "sky": "from-sky-500/20 to-sky-500/5 text-sky-400", "red": "from-red-500/20 to-red-500/5 text-red-400", "amber": "from-amber-500/20 to-amber-500/5 text-amber-400", "slate": "from-slate-500/20 to-slate-500/5 text-slate-400"} %}
 <h1 class="text-xl font-semibold mb-1">{{ _('Dashboard') }}</h1>
-<p class="text-sm text-slate-500 mb-6">Somehow, Another Network DHCP Is Alive.</p>
+<p class="text-sm text-slate-500 mb-2">Somehow, Another Network DHCP Is Alive.</p>
+<p class="flex flex-wrap items-center gap-2 text-xs text-slate-500 mb-6">{{ _('Front end for') }}
+  {% if dhcp_enabled %}<a href="/service" class="rounded px-1.5 py-0.5 font-medium bg-emerald-400/10 text-emerald-400 ring-1 ring-inset ring-emerald-400/30 hover:bg-emerald-400/20" title="SANDIA_DHCP_BACKEND">{{ dhcp_backend.label }}</a>{% endif %}
+  {% if dns_enabled %}<a href="/dns" class="rounded px-1.5 py-0.5 font-medium bg-pink-400/10 text-pink-400 ring-1 ring-inset ring-pink-400/30 hover:bg-pink-400/20">{{ _('Unbound resolver') }}</a>{% endif %}
+</p>
+
+{{ heading(_('DHCP'), 'bg-emerald-400', '/service') }}
 
 <div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-8">
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-start gap-3">
+  <a href="/service" class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-start gap-3 hover:border-slate-700">
     <div class="w-9 h-9 rounded-lg bg-gradient-to-br {% if service_status == 'active' %}from-emerald-500/20 to-emerald-500/5 text-emerald-400{% else %}from-red-500/20 to-red-500/5 text-red-400{% endif %} flex items-center justify-center shrink-0">{{ icon('power', 'w-5 h-5') }}</div>
     <div>
-      <div class="text-xs uppercase text-slate-500 mb-1">{{ _('Service status') }}</div>
+      <div class="text-xs uppercase text-slate-500 mb-1">{{ _('DHCP service') }}</div>
       <div class="text-lg font-medium {% if service_status == 'active' %}text-emerald-400{% else %}text-red-400{% endif %}">{{ service_status }}</div>
     </div>
-  </div>
+  </a>
   <a href="/devices" class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-start gap-3 hover:border-slate-700">
-    <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-emerald-500/20 to-emerald-500/5 text-emerald-400 flex items-center justify-center shrink-0">{{ icon('devices', 'w-5 h-5') }}</div>
+    <div class="w-9 h-9 rounded-lg bg-gradient-to-br {{ badge.sky }} flex items-center justify-center shrink-0">{{ icon('devices', 'w-5 h-5') }}</div>
     <div>
       <div class="text-xs uppercase text-slate-500 mb-1">{{ _('Devices') }}</div>
       <div class="text-lg font-medium">{{ device_count }}</div>
@@ -26,36 +36,107 @@
       <div class="text-lg font-medium {% if problem_device_count %}text-red-400{% else %}text-slate-200{% endif %}">{{ problem_device_count }}</div>
     </div>
   </a>
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-start gap-3">
+  <a href="/leases" class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-start gap-3 hover:border-slate-700">
     <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-emerald-500/20 to-emerald-500/5 text-emerald-400 flex items-center justify-center shrink-0">{{ icon('leases', 'w-5 h-5') }}</div>
     <div>
       <div class="text-xs uppercase text-slate-500 mb-1">{{ _('Active leases') }}</div>
       <div class="text-lg font-medium">{{ active_lease_count }} <span class="text-slate-500 text-sm">/ {{ lease_count }}</span></div>
     </div>
-  </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-start gap-3">
+  </a>
+  <a href="/reservations" class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-start gap-3 hover:border-slate-700">
     <div class="w-9 h-9 rounded-lg bg-gradient-to-br from-pink-500/20 to-pink-500/5 text-pink-400 flex items-center justify-center shrink-0">{{ icon('reservations', 'w-5 h-5') }}</div>
     <div>
       <div class="text-xs uppercase text-slate-500 mb-1">{{ _('Static reservations') }}</div>
       <div class="text-lg font-medium">{{ reservation_count }}</div>
     </div>
-  </div>
-  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-start gap-3">
+  </a>
+  <a href="/subnets" class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-start gap-3 hover:border-slate-700">
     <div class="w-9 h-9 rounded-lg bg-gradient-to-br {% if at_risk_count %}from-amber-500/20 to-amber-500/5 text-amber-400{% else %}from-slate-500/20 to-slate-500/5 text-slate-400{% endif %} flex items-center justify-center shrink-0">{{ icon('warning', 'w-5 h-5') }}</div>
     <div>
       <div class="text-xs uppercase text-slate-500 mb-1">{{ _('Subnets at risk') }}</div>
       <div class="text-lg font-medium {% if at_risk_count %}text-amber-400{% else %}text-slate-200{% endif %}">{{ at_risk_count }} <span class="text-slate-500 text-sm">&ge;90%</span></div>
     </div>
-  </div>
+  </a>
 </div>
 
-<h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-3">{{ _('Subnet utilization') }}</h2>
+{% if dns %}
+{{ heading(_('DNS'), 'bg-pink-400', '/dns') }}
+{% macro dtile(href, icon_name, tone, label, value, hint="", value_tone="") %}
+<a href="{{ href }}" class="bg-slate-900 border border-slate-800 rounded-xl p-4 flex items-start gap-3 hover:border-slate-700">
+  <div class="w-9 h-9 rounded-lg bg-gradient-to-br {{ badge[tone] }} flex items-center justify-center shrink-0">{{ icon(icon_name, 'w-5 h-5') }}</div>
+  <div class="min-w-0">
+    <div class="text-xs uppercase text-slate-500 mb-1">{{ label }}</div>
+    <div class="text-lg font-medium {{ value_tone }}">{{ value }}</div>
+    {% if hint %}<div class="text-xs text-slate-500 mt-0.5">{{ hint }}</div>{% endif %}
+  </div>
+</a>
+{% endmacro %}
+<div class="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4 mb-4">
+  {{ dtile("/dns", "power", "emerald" if dns.status == "active" else "red", _('DNS service'), dns.status, "", "text-emerald-400" if dns.status == "active" else "text-red-400") }}
+  {{ dtile("/dns?range=24h", "search", "sky", _('Queries'), dns.summary.queries if dns.summary else "-", _('since Unbound started')) }}
+  {{ dtile("/dns/queries?state=blocked", "block", "pink", _('Blocked, last hour'), dns.hour_blocked, _('of {n} logged queries', n=dns.hour_queries), "text-pink-400" if dns.hour_blocked else "") }}
+  {{ dtile("/dns", "database", "emerald", _('Cache hit ratio'), ("%.0f%%" % (dns.summary.hit_ratio * 100)) if dns.summary and dns.summary.hit_ratio is not none else "-") }}
+  {{ dtile("/dns?range=1h", "diagnose", "sky", _('Answer time'), ("%.0f ms" % dns.answer.average_ms) if dns.answer else "-", _('average, last hour')) }}
+  {{ dtile("/dns?range=1h#speed", "globe", "emerald", _('Fastest upstream'), ("%d ms" % dns.fastest[0]) if dns.fastest else "-", dns.fastest[1] if dns.fastest else _('none used yet')) }}
+</div>
+{% if dns.error %}<div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("Statistics are unavailable: {error}", error=dns.error) }}</div>{% endif %}
+{% set mix_total = dns.mix.values() | sum %}
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-8">
+  <div class="text-xs uppercase text-slate-500 mb-2">{{ _('Answers, last hour') }}</div>
+  {% if mix_total %}
+  <div class="flex h-3 rounded-full overflow-hidden bg-slate-800">
+    {% for key, name, bg, state in [("allowed", _("Allowed"), "bg-emerald-400", "allowed"), ("cached", _("Cached"), "bg-sky-400", "cached"), ("nxdomain", _("NXDOMAIN"), "bg-amber-400", "nxdomain"), ("blocked", _("Blocked"), "bg-pink-400", "blocked"), ("failed", _("Failed"), "bg-red-400", "servfail")] %}
+    {% if dns.mix[key] %}<a href="/dns/queries?state={{ state }}" class="{{ bg }} hover:opacity-80" style="width: {{ dns.mix[key] / mix_total * 100 }}%" title="{{ name }}: {{ dns.mix[key] }}"></a>{% endif %}
+    {% endfor %}
+  </div>
+  <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400 mt-2">
+    {% for key, name, bg, state in [("allowed", _("Allowed"), "bg-emerald-400", "allowed"), ("cached", _("Cached"), "bg-sky-400", "cached"), ("nxdomain", _("NXDOMAIN"), "bg-amber-400", "nxdomain"), ("blocked", _("Blocked"), "bg-pink-400", "blocked"), ("failed", _("Failed"), "bg-red-400", "servfail")] %}
+    <a href="/dns/queries?state={{ state }}" class="flex items-center gap-1.5 hover:text-slate-100"><span class="inline-block w-2.5 h-2.5 rounded-sm {{ bg }}"></span>{{ name }} <span class="text-slate-200">{{ dns.mix[key] }}</span><span class="text-slate-500">{{ "%.0f%%" % (dns.mix[key] / mix_total * 100) }}</span></a>
+    {% endfor %}
+  </div>
+  {% else %}<p class="text-sm text-slate-500">{{ _('No queries in the last hour.') }}</p>{% endif %}
+</div>
+{% endif %}
+
+{{ heading(_('Memory'), 'bg-gradient-to-b from-pink-400 to-emerald-400') }}
+{% set machine = memory.machine %}
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-8">
+  {% if memory.split %}
+  <div class="flex items-baseline justify-between text-sm mb-2">
+    <span class="text-slate-400">{{ _('Machine memory') }}</span>
+    <span class="{% if machine.available / machine.total < 0.1 %}text-amber-400{% else %}text-slate-200{% endif %}">{{ _('{free} MB free', free="%.0f" % (machine.available / 1048576)) }} <span class="text-slate-500">/ {{ "%.0f" % (machine.total / 1048576) }} MB</span></span>
+  </div>
+  <div class="flex h-3 rounded-full overflow-hidden bg-slate-800">
+    {% for name, size, bg in memory.split %}{% if size %}<div class="{{ bg }}" style="width: {{ size / machine.total * 100 }}%" title="{{ name }}: {{ '%.0f' % (size / 1048576) }} MB"></div>{% endif %}{% endfor %}
+  </div>
+  <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400 mt-2 mb-4">
+    {% for name, size, bg in memory.split %}<span class="flex items-center gap-1.5"><span class="inline-block w-2.5 h-2.5 rounded-sm {{ bg }}"></span>{{ _('Other') if name == 'Other' else _('Free') if name == 'Free' else name }} <span class="text-slate-200">{{ '%.0f' % (size / 1048576) }} MB</span></span>{% endfor %}
+  </div>
+  {% endif %}
+  <div class="grid grid-cols-2 md:grid-cols-3 gap-4">
+    {% for name, size, href, bg in memory.services %}
+    <a href="{{ href }}" class="hover:text-emerald-400">
+      <div class="flex items-center gap-1.5 text-xs uppercase text-slate-500 mb-1"><span class="inline-block w-2.5 h-2.5 rounded-sm {{ bg }}"></span>{{ name }}</div>
+      <div class="text-lg font-medium">{{ ("%.0f MB" % (size / 1048576)) if size else "-" }}</div>
+    </a>
+    {% endfor %}
+  </div>
+  {% if dns %}
+  <p class="text-xs text-slate-500 mt-3">
+    <a href="/dns/blocklists" class="text-pink-400 hover:underline">{{ _('{n} blocked names loaded', n=dns.names) }}</a>
+    {% if dns.custom_rules %}&middot; <a href="/dns/rules" class="text-pink-400 hover:underline">{{ _('{n} custom rules', n=dns.custom_rules) }}</a>{% endif %}
+    &mdash; {{ _('Unbound keeps every blocked name in memory, about 1 MB per 1,000 names (measured on one machine), so large lists such as the AdGuard filters make it grow. Switch lists off in DNS > Blocklists to free that memory.') }}
+  </p>
+  {% endif %}
+</div>
+
+{{ heading(_('Subnet utilization'), 'bg-emerald-400', '/subnets') }}
 <div class="space-y-3 mb-8">
   {% for row in subnet_rows %}
   <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
     <div class="flex justify-between text-sm mb-2">
       <a href="/subnets/{{ row.subnet.key }}/map" class="font-medium hover:text-emerald-400 hover:underline">{{ row.subnet.network }}/{{ row.subnet.netmask }}</a>
-      <span class="text-slate-400">{{ _('{used} / {total} used', used=row.used, total=row.total) }}</span>
+      <span class="text-slate-400">{{ _('{used} / {total} used', used=row.used, total=row.total) }}{% if row.total %} <span class="ml-1 {{ {'normal': 'text-emerald-400', 'high': 'text-amber-400', 'critical': 'text-red-400'}[row.level] }}">{{ {'normal': _('Normal'), 'high': _('High'), 'critical': _('Critical')}[row.level] }}</span>{% endif %}</span>
     </div>
     {% if row.total %}
     <div class="h-2 rounded-full bg-slate-800 overflow-hidden">
@@ -71,11 +152,11 @@
   {% endfor %}
 </div>
 
-<h2 class="text-sm font-semibold text-slate-400 uppercase tracking-wide mb-3">{{ _('Recent activity') }}</h2>
+{{ heading(_('Recent activity'), 'bg-slate-500') }}
 <div class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800">
-  {% for entry in recent_audit %}
+  {% for entry, dot in recent_audit %}
   <div class="px-4 py-2 text-sm flex justify-between">
-    <span><span class="text-slate-400">{{ entry.username }}</span> {{ entry.action }} <span class="text-slate-500">{{ entry.detail }}</span></span>
+    <span class="flex items-center gap-2"><span class="inline-block w-2 h-2 rounded-full shrink-0 {{ dot }}"></span><span><span class="text-slate-400">{{ entry.username }}</span> {{ entry.action }} <span class="text-slate-500">{{ entry.detail }}</span></span></span>
     <span class="text-slate-500">{{ entry.timestamp.strftime('%Y-%m-%d %H:%M') }}</span>
   </div>
   {% else %}

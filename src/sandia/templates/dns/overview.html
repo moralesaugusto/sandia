@@ -50,10 +50,11 @@
 {% if stats_error %}<div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("Statistics are unavailable: {error}", error=stats_error) }}</div>{% endif %}
 
 {% if summary %}
-<div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-3 mb-4">
+<div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 mb-4">
   {{ tile(_("Queries"), summary.queries, _("since Unbound started")) }}
   {{ tile(_("Cache hit ratio"), ("%.0f%%" % (summary.hit_ratio * 100)) if summary.hit_ratio is not none else "-", _("{hits} hits, {misses} misses", hits=summary.cache_hits, misses=summary.cache_misses)) }}
   {{ tile(_("Blocked"), blocked_total, _("in the last {n} logged queries", n=window)) }}
+  {% if answer %}{{ tile(_("Answer time"), "%.0f ms" % answer.average_ms, _("average, p95 {p95} ms; cached {cached}, not cached {uncached}", p95="%.0f" % answer.p95_ms, cached=("%.0f ms" % answer.cached_ms) if answer.cached_ms is not none else "-", uncached=("%.0f ms" % answer.uncached_ms) if answer.uncached_ms is not none else "-")) }}{% else %}{{ tile(_("Answer time"), "-", _("no answered queries in this range")) }}{% endif %}
   {{ tile(_("Recursion time"), ("%.0f ms" % summary.recursion_ms) if summary.recursion_ms else "-", _("average, cache misses")) }}
   {{ tile(_("Encrypted"), summary.tls_queries + summary.https_queries, _("{tls} DoT, {https} DoH", tls=summary.tls_queries, https=summary.https_queries)) }}
   {{ tile(_("DNSSEC"), summary.secure, _("validated answers, {bogus} bogus", bogus=summary.bogus)) }}
@@ -68,19 +69,36 @@
     </div>
   </div>
   {% if peak %}
-  <svg viewBox="0 0 480 90" class="w-full h-28" role="img" aria-label="{{ _('Queries over time') }}">
-    {% for b in series %}
-    {% set h = (b.queries / peak * 80) %}
-    {% set eh = ((b.servfail + b.refused) / peak * 80) %}
-    <rect x="{{ loop.index0 * 10 + 1 }}" y="{{ 85 - h }}" width="8" height="{{ h }}" rx="1.5" class="fill-emerald-500/70"><title>{{ b.queries }} {{ _("queries") }}</title></rect>
-    {% if eh %}<rect x="{{ loop.index0 * 10 + 1 }}" y="{{ 85 - eh }}" width="8" height="{{ eh }}" rx="1.5" class="fill-red-500"><title>{{ b.servfail + b.refused }} {{ _("failed") }}</title></rect>{% endif %}
+  {% set parts = [("allowed", _("Allowed"), "emerald-400", "fill-emerald-400", "bg-emerald-400"), ("cached", _("Cached"), "sky-400", "fill-sky-400", "bg-sky-400"), ("nxdomain", _("NXDOMAIN"), "amber-400", "fill-amber-400", "bg-amber-400"), ("blocked", _("Blocked"), "pink-400", "fill-pink-400", "bg-pink-400"), ("failed", _("Failed"), "red-400", "fill-red-400", "bg-red-400")] %}
+  {% set all_queries = totals.values() | sum %}
+  <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-400 mb-2">
+    {% for key, name, _c, _f, dot in parts %}
+    <span class="flex items-center gap-1.5"><span class="inline-block w-2.5 h-2.5 rounded-sm {{ dot }}"></span>{{ name }} <span class="text-slate-200">{{ totals[key] }}</span>{% if all_queries %}<span class="text-slate-500">{{ "%.0f%%" % (totals[key] / all_queries * 100) }}</span>{% endif %}</span>
     {% endfor %}
-    <line x1="0" y1="85.5" x2="480" y2="85.5" class="stroke-slate-700"/>
+  </div>
+  <svg viewBox="0 0 {{ series | length * 10 }} 90" preserveAspectRatio="none" class="w-full h-28" role="img" aria-label="{{ _('Queries over time') }}">
+    {% for b in series %}
+    {% set x = loop.index0 * 10 + 1 %}
+    {% set ns = namespace(y=85) %}
+    {% for key, name, _c, fill, _d in parts %}
+    {% set h = b[key] / peak * 80 %}
+    {% if h > 0 %}{% set ns.y = ns.y - h %}<rect x="{{ x }}" y="{{ ns.y }}" width="8" height="{{ h }}" class="{{ fill }}"><title>{{ name }}: {{ b[key] }}</title></rect>{% endif %}
+    {% endfor %}
+    {% endfor %}
+    <line x1="0" y1="85.5" x2="{{ series | length * 10 }}" y2="85.5" class="stroke-slate-700"/>
   </svg>
-  <p class="text-xs text-slate-500">{{ _("Peak {peak} queries per interval. Red: SERVFAIL or REFUSED answers.", peak=peak) }}</p>
+  <p class="text-xs text-slate-500">{% if range == "1h" %}{{ _("Peak {peak} queries per minute, counted from the query log, including custom rules.", peak=peak) }}{% else %}{{ _("Peak {peak} queries per interval. Blocked counts blocklist answers only; Unbound does not count custom rules.", peak=peak) }}{% endif %}</p>
   {% else %}
   <p class="text-sm text-slate-500">{{ _("No history yet. Sandia samples Unbound's counters every minute while it runs.") }}</p>
   {% endif %}
+</div>
+
+<div id="speed" class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-4">
+  <div class="flex items-center gap-2 mb-2">
+    <h2 class="font-semibold text-sm">{{ _("Upstream speed") }}</h2>
+    <span class="text-xs text-slate-500">{{ _("round-trip time to each upstream resolver, as Unbound measures it") }}</span>
+  </div>
+  <div hx-get="/dns/speed?range={{ range }}" hx-trigger="load, every 10s" hx-swap="innerHTML"></div>
 </div>
 
 <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">

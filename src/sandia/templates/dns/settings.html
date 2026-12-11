@@ -156,18 +156,4 @@
   </div>
   {% else %}<p class="text-sm text-slate-300">{{ _("Kept for {n} days.", n=retention_days) }}</p>{% endif %}
 </section>
-
-<section class="bg-slate-900 border border-slate-800 rounded-xl p-5 mt-6 max-w-3xl">
-  <h2 class="font-semibold mb-2">{{ service_name }}</h2>
-  <p class="text-sm text-slate-400 mb-3">{{ _("Service status") }}: <b class="{% if status == 'active' %}text-emerald-400{% else %}text-red-400{% endif %}">{{ status }}</b>, {{ _("at boot") }}: {{ _("enabled") if enabled else _("disabled") }}</p>
-  {% if user.role in ('admin', 'operator') %}
-  <div class="flex gap-3">
-    <form method="post" action="/dns/service/restart">{{ csrf_input() }}<button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Restart") }}</button></form>
-    {% if user.role == 'admin' %}
-    <form method="post" action="/dns/service/{{ 'disable' if enabled else 'enable' }}">{{ csrf_input() }}<button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('power', 'w-4 h-4') }} {{ _("Disable at boot") if enabled else _("Enable at boot") }}</button></form>
-    {% endif %}
-  </div>
-  {% endif %}
-  <p class="text-xs text-slate-500 mt-3"><a href="/dns/raw" class="hover:underline text-emerald-400">{{ _("Raw DNS config") }}</a></p>
-</section>
 {% endblock %}

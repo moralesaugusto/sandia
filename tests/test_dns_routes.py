@@ -338,13 +338,17 @@ def test_reset_statistics_resets_counters_history_and_top_lists(dns_settings, op
         return ""
 
     monkeypatch.setattr(dns_router, "run_control", fake_control)
+    from sandia.models import DnsUpstreamSample
+
     with Session(app.state.engine) as session:
         session.add(DnsStatSample(ts=1, up=1, queries=5, cachehits=1, cachemiss=4, noerror=5, nxdomain=0, servfail=0, refused=0))
+        session.add(DnsUpstreamSample(ts=1, server="1.1.1.1@853", rtt_ms=30))
         session.commit()
     assert "Statistics reset" in operator_client.post("/dns/stats/reset", follow_redirects=True).text
     assert calls == [("stats",)]
     with Session(app.state.engine) as session:
         assert session.exec(select(DnsStatSample)).all() == []
+        assert session.exec(select(DnsUpstreamSample)).all() == []  # the speed history goes too
     assert "debian.org" not in operator_client.get("/dns/queries/table").text
 
 
@@ -687,3 +691,243 @@ def test_a_reservation_supplies_the_mac_and_vendor_for_a_client_without_a_lease(
     page = viewer_client.get("/dns/queries").text
     assert "ac:de:48:12:34:99" in page and "Apple" in page
     assert "aa:bb:cc:00:00:01" not in page  # a host name is not an address to match
+
+
+INFRA = "1.1.1.1@853 . ttl 899 ping 9 var 6 rtt 31 rto 55 tA 0\n9.9.9.9@853 . ttl 899 ping 14 var 9 rtt 130000 rto 88 tA 0\n"
+
+
+def test_upstream_speed_card_shows_live_values_and_says_when_unbound_cannot_be_asked(dns_settings, viewer_client, monkeypatch):
+    from sandia.dns import speed
+
+    assert "Speed is unavailable" in viewer_client.get("/dns/speed").text  # no unbound-control here
+
+    async def fake_control(settings, *args):
+        assert args == ("dump_infra",)
+        return INFRA
+
+    monkeypatch.setattr(speed, "run_control", fake_control)
+    card = viewer_client.get("/dns/speed?range=1h").text
+    assert "31 ms" in card and "Cloudflare" in card and "not answering" in card and "Average, 1h" in card
+    overview = viewer_client.get("/dns?range=1h").text
+    assert 'hx-get="/dns/speed?range=1h"' in overview and 'every 10s' in overview and 'id="speed"' in overview
+
+
+def test_overview_has_a_last_hour_range_and_a_coloured_legend(dns_settings, viewer_client, tmp_path):
+    now = datetime.now() - timedelta(minutes=5)
+    log = tmp_path / "now.log"
+    log.write_text(f"{now:%b %d %H:%M:%S} host unbound[1]: [1:0] query: 192.168.1.50 nas.example. A IN\n{now:%b %d %H:%M:%S} host unbound[1]: [1:0] reply: 192.168.1.50 nas.example. A IN NOERROR 0.01 0 50\n")
+    dns_settings.dns_log_path = log
+    page = viewer_client.get("/dns?range=1h").text
+    assert 'href="/dns?range=1h"' in page and "counted from the query log" in page
+    for part in ("Allowed", "Cached", "NXDOMAIN", "Blocked", "Failed"):
+        assert part in page
+    assert "bg-pink-400" in page and "fill-emerald-400" in page  # each part has its own colour in the legend; the one allowed query is drawn
+
+
+def test_dashboard_brings_dhcp_and_dns_together_with_memory_and_links(dns_settings, viewer_client, monkeypatch):
+    from sandia import memory
+
+    async def fake_rss(unit):
+        return 300 * 2**20 if unit == "unbound" else 25 * 2**20  # the DHCP unit name depends on the backend
+
+    monkeypatch.setattr(memory, "service_rss", fake_rss)
+    response = viewer_client.get("/")
+    assert response.status_code == 200, response.text[-600:]
+    page = response.text
+    assert "DHCP service" in page and "DNS service" in page and "Fastest upstream" in page
+    assert "Memory" in page and "300 MB" in page and "25 MB" in page and "blocked names loaded" in page and "about 1 MB per 1,000 names" in page
+    for link in ('href="/service"', 'href="/leases"', 'href="/reservations"', 'href="/subnets"', 'href="/dns/queries?state=blocked"', 'href="/dns/blocklists"', 'href="/dns/settings"'):
+        assert link in page
+
+
+def test_dashboard_blocked_names_count_only_lists_that_are_switched_on(dns_settings):
+    from sandia.dns.lists import ListInfo, ListState, blocked_names, save_state
+    from sandia.dns.model import Blocklist, DnsConfig
+
+    save_state(dns_settings, ListState(lists={"on": ListInfo("On", "u", rules=1000), "off": ListInfo("Off", "u", rules=5000)}))
+    config = DnsConfig(blocklists=[Blocklist("on.rpz.sandia", "", managed=True), Blocklist("off.rpz.sandia", "", managed=True, enabled=False)])
+    assert blocked_names(dns_settings, config) == 1000
+
+
+def _timed_log(settings, tmp_path, moments):
+    """A query log with one query per (name, datetime)."""
+    lines = []
+    for name, moment in moments:
+        stamp = f"{moment:%b %d %H:%M:%S}"
+        lines += [
+            f"{stamp} host unbound[1]: [1:0] query: 192.168.1.50 {name}. A IN",
+            f"{stamp} host unbound[1]: [1:0] reply: 192.168.1.50 {name}. A IN NOERROR 0.01 0 50",
+        ]
+    log = tmp_path / "timed.log"
+    log.write_text("\n".join(lines) + "\n")
+    settings.dns_log_path = log
+
+
+def test_query_log_is_paged_with_250_rows_by_default_and_filters_apply_across_pages(dns_settings, viewer_client, tmp_path):
+    base = datetime.now() - timedelta(hours=1)
+    _timed_log(dns_settings, tmp_path, [(f"host{n:03d}.example", base + timedelta(seconds=n)) for n in range(600)])
+    first = viewer_client.get("/dns/queries/table").text
+    assert "Showing 1-250 of 600" in first and "Page 1 of 3" in first
+    assert "host599.example" in first and "host350.example" in first and "host349.example" not in first  # newest first
+    second = viewer_client.get("/dns/queries/table?page=2&per=100").text
+    assert "Showing 101-200 of 600" in second and "Page 2 of 6" in second and "host499.example" in second and "host400.example" in second
+    assert "host500.example" not in second and "host399.example" not in second  # exactly the second hundred, newest first
+    assert "Showing 501-600 of 600" in viewer_client.get("/dns/queries/table?page=99").text  # a page past the end is the last one
+    narrowed = viewer_client.get("/dns/queries/table?q=host12&per=50").text  # host120-host129 only
+    assert "Showing 1-10 of 10" in narrowed and "Previous" not in narrowed  # one page: no pager
+    assert "250 per page" in viewer_client.get("/dns/queries").text
+
+
+def test_query_log_filters_by_date_and_time_and_quick_period(dns_settings, viewer_client, tmp_path):
+    now = datetime.now()
+    _timed_log(dns_settings, tmp_path, [("old.example", now - timedelta(days=2)), ("earlier.example", now - timedelta(hours=3)), ("recent.example", now - timedelta(minutes=10))])
+    names = lambda url: [n for n in ("old.example", "earlier.example", "recent.example") if n in viewer_client.get(url).text]
+    assert names("/dns/queries/table") == ["old.example", "earlier.example", "recent.example"]
+    assert names("/dns/queries/table?last=1h") == ["recent.example"]
+    assert names("/dns/queries/table?last=24h") == ["earlier.example", "recent.example"]
+    assert names("/dns/queries/table?last=7d") == ["old.example", "earlier.example", "recent.example"]
+    start = f"{now - timedelta(hours=4):%Y-%m-%dT%H:%M}"
+    end = f"{now - timedelta(hours=2):%Y-%m-%dT%H:%M}"
+    assert names(f"/dns/queries/table?since={start}&until={end}") == ["earlier.example"]
+    assert names(f"/dns/queries/table?last=1h&since={start}&until={end}") == ["earlier.example"]  # an explicit From wins over the quick period
+    assert names("/dns/queries/table?since=garbage") == ["old.example", "earlier.example", "recent.example"]  # an invalid time is ignored
+    assert "server time" in viewer_client.get("/dns/queries").text
+
+
+def test_the_journal_is_asked_only_for_the_chosen_period(settings, monkeypatch):
+    import subprocess
+
+    from sandia.diagnostics import dhcp_log
+
+    seen = []
+
+    def fake_run(args, **kwargs):
+        seen.append(args)
+        return subprocess.CompletedProcess(args, 0, stdout="", stderr="")
+
+    monkeypatch.setattr(dhcp_log.subprocess, "run", fake_run)
+    dhcp_log.read_journal(settings, "unbound")
+    assert "--since" not in seen[-1] and "--until" not in seen[-1]
+    moment = datetime(2026, 12, 11, 8, 30, 0).timestamp()
+    dhcp_log.read_journal(settings, "unbound", since=moment, until=moment + 3600)
+    assert seen[-1][-4:] == ["--since", "2026-12-11 08:30:00", "--until", "2026-12-11 09:30:00"]
+
+
+def test_dashboard_colours_follow_meaning(dns_settings, viewer_client, tmp_path):
+    now = datetime.now() - timedelta(minutes=5)
+    stamp = f"{now:%b %d %H:%M:%S}"
+    log = tmp_path / "dash.log"
+    log.write_text(
+        f"{stamp} host unbound[1]: [1:0] query: 192.168.1.50 a.example. A IN\n{stamp} host unbound[1]: [1:0] reply: 192.168.1.50 a.example. A IN NOERROR 0.01 0 50\n"
+        f"{stamp} host unbound[1]: [1:0] query: 192.168.1.50 b.example. A IN\n{stamp} host unbound[1]: [1:0] reply: 192.168.1.50 b.example. A IN SERVFAIL 0.01 0 50\n"
+    )
+    dns_settings.dns_log_path = log
+    page = viewer_client.get("/").text
+    assert "Answers, last hour" in page
+    assert 'href="/dns/queries?state=allowed"' in page and 'href="/dns/queries?state=servfail"' in page  # each part of the bar opens its queries
+    assert "bg-emerald-400" in page and "bg-red-400" in page  # allowed and failed segments
+    assert "bg-pink-400" in page and "bg-sky-400" in page  # the DNS accent and the Sandia memory colour
+    assert "Normal" in page or "High" in page or "Critical" in page  # the subnet bars say their level in words
+    assert "bg-gradient-to-b from-pink-400 to-emerald-400" in page  # the Memory heading uses the brand colours
+
+
+def test_audit_dots_and_utilization_levels_and_the_memory_split():
+    from sandia.memory import Machine, split
+    from sandia.routers.dashboard import _audit_dot
+    from sandia.utilization import utilization_level
+
+    assert [_audit_dot(a) for a in ("login", "login_failed", "dns_flush", "user_delete", "dns_stats_reset", "service_restart")] == [
+        "bg-slate-500", "bg-red-400", "bg-emerald-400", "bg-amber-400", "bg-amber-400", "bg-emerald-400"
+    ]
+    assert [utilization_level(used, 100) for used in (10, 70, 89, 90)] == ["normal", "high", "high", "critical"] and utilization_level(0, 0) == "normal"
+    box = Machine(total=1000, available=300)
+    parts = split([("Sandia", 100, "/about", "bg-sky-400"), ("Unbound", 400, "/dns/settings", "bg-pink-400"), ("Kea", None, "/service", "bg-emerald-400")], box)
+    assert [(name, size) for name, size, _color in parts] == [("Sandia", 100), ("Unbound", 400), ("Other", 200), ("Free", 300)]
+    assert sum(size for _name, size, _color in parts) == box.total  # the coloured bar adds up to the whole machine
+    assert split([], None) == []
+
+
+def test_the_backend_name_is_on_the_dashboard_not_in_the_sidebar(dns_settings, viewer_client):
+    from sandia.dhcpd.backend import get_backend
+
+    dashboard = viewer_client.get("/").text
+    assert "Front end for" in dashboard and "Unbound resolver" in dashboard and get_backend(dns_settings).label in dashboard
+    assert 'title="SANDIA_DHCP_BACKEND"' in dashboard  # the chip on the dashboard
+    assert 'title="SANDIA_DHCP_BACKEND"' not in viewer_client.get("/leases").text  # the badge beside the logo is gone
+
+
+def test_wall_of_shame_page_has_the_dns_cards_below_the_abandoned_leases(dns_settings, admin_client, tmp_path):
+    now = datetime.now() - timedelta(minutes=5)
+    stamp = f"{now:%b %d %H:%M:%S}"
+    lines = []
+    for n in range(4):  # one client asking for the same name four times, and a blocked name
+        lines += [f"{stamp} host unbound[1]: [1:0] query: 192.168.1.50 tv.example. A IN", f"{stamp} host unbound[1]: [1:0] reply: 192.168.1.50 tv.example. A IN NXDOMAIN 0.01 0 50"]
+    lines += [f"{stamp} host unbound[1]: [1:0] query: 192.168.1.50 ads.tracker.example. A IN", f"{stamp} host unbound[1]: [1:0] reply: 192.168.1.50 ads.tracker.example. A IN NXDOMAIN 0.01 0 50"]
+    log = tmp_path / "shame.log"
+    log.write_text("\n".join(lines) + "\n")
+    dns_settings.dns_log_path = log
+    page = admin_client.get("/diagnostics/wall-of-shame").text
+    assert page.index("Abandoned leases") < page.index("Most blocked clients") < page.index("Chattiest clients") < page.index("Same question, again and again") < page.index("Most failed lookups")
+    assert "tv.example" in page and "192.168.1.50" in page
+    assert "/dns/queries?client=192.168.1.50&state=nxdomain" in page  # the counts link to the matching queries
+    assert "&last=24h" in page  # the links keep the window
+    assert "&last=7d" in admin_client.get("/diagnostics/wall-of-shame?window=7d").text
+    assert "&last=" not in admin_client.get("/diagnostics/wall-of-shame?window=all").text
+
+
+def test_wall_of_shame_has_no_dns_part_when_dns_is_off(admin_client, app):
+    app.state.settings.dns_enabled = False
+    assert "Most blocked clients" not in admin_client.get("/diagnostics/wall-of-shame").text
+
+
+def _menu(page: str) -> tuple[str, dict[str, str]]:
+    """The sidebar's text before its first group, and each group's HTML by label."""
+    import re
+
+    nav = page[page.index("<nav") : page.index("</nav>")]
+    groups = {re.search(r'<span class="flex-1">([^<]+)</span>', block).group(1): block for block in nav.split("<details")[1:]}
+    return nav.split("<details")[0], groups
+
+
+def test_sidebar_groups_reservations_leases_and_interfaces_under_dhcp(dns_settings, viewer_client):
+    loose, groups = _menu(viewer_client.get("/").text)
+    for href in ('href="/reservations"', 'href="/leases"', 'href="/interfaces"'):
+        assert href in groups["DHCP"]
+        assert href not in loose  # no longer loose in the menu
+    assert 'href="/subnets"' in loose and 'href="/devices"' in loose
+
+
+def test_advanced_settings_has_both_raw_configs_and_both_services(dns_settings, viewer_client, app):
+    _loose, groups = _menu(viewer_client.get("/").text)
+    advanced = groups["Advanced Settings"]
+    for href in ("/config/raw", "/dns/raw", "/service", "/dns/service", "/backups"):
+        assert f'href="{href}"' in advanced
+    assert "DNS Service" in advanced and "DNS Raw Config" in advanced
+    assert 'href="/dns/raw"' not in groups["DNS"]  # moved out of the DNS group
+    app.state.settings.dns_enabled = False
+    _loose, groups = _menu(viewer_client.get("/").text)
+    assert "/dns/service" not in groups["Advanced Settings"] and "/dns/raw" not in groups["Advanced Settings"]  # no Unbound, no Unbound entries
+
+
+def test_unbound_service_status_lives_on_its_own_page_not_in_dns_settings(dns_settings, viewer_client, monkeypatch):
+    from sandia.routers import dns as dns_router
+
+    async def active(settings, target=None):
+        return "active"
+
+    async def enabled(settings, target=None):
+        return True
+
+    monkeypatch.setattr(dns_router, "service_status", active)
+    monkeypatch.setattr(dns_router, "service_is_enabled", enabled)
+    page = viewer_client.get("/dns/service").text
+    assert "enabled at boot" in page and "active" in page and 'action="/dns/service/restart"' not in page  # a viewer sees the status only
+    assert "enabled at boot" in viewer_client.get("/dns/service/status").text
+    assert 'action="/dns/service/restart"' not in viewer_client.get("/dns/settings").text  # it is not on the settings page any more
+    admin = make_client(viewer_client.app)
+    login(admin, "admin", "admin-pass-123")
+    page = admin.get("/dns/service").text
+    assert 'action="/dns/service/restart"' in page and 'action="/dns/service/disable"' in page
+    assert 'action="/dns/service/restart"' not in admin.get("/dns/settings").text
+    done = admin.post("/dns/service/restart")
+    assert done.status_code == 303 and done.headers["location"] == "/dns/service"

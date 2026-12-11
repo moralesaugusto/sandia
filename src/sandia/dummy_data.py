@@ -8,7 +8,7 @@ from .config import Settings
 from .dns.config_file import render_dns_config
 from .dns.lists import ListInfo, ListState, save_state
 from .dns.model import Blocklist, DnsConfig, Record, Upstream
-from .models import DnsStatSample
+from .models import DnsStatSample, DnsUpstreamSample
 
 DUMMY_CONF = """\
 authoritative;
@@ -369,6 +369,9 @@ def seed_dummy_dns(settings: Settings, engine) -> None:
                         nxdomain=int(total * 0.19),
                         servfail=total // 300,
                         refused=0,
+                        blocked=int(total * 0.12),
                     )
                 )
+                for server, base in ("1.1.1.1@853", 30), ("9.9.9.9@853", 55), ("8.8.8.8@853", 95):
+                    session.add(DnsUpstreamSample(ts=now - minute * 60, server=server, rtt_ms=base + rng.randint(-8, 14)))
             session.commit()

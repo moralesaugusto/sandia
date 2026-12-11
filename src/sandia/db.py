@@ -20,6 +20,9 @@ _ADDED_COLUMNS = {
         "theme": "TEXT NOT NULL DEFAULT 'dark'",
         "language": "TEXT NOT NULL DEFAULT 'en'",
     },
+    "dnsstatsample": {
+        "blocked": "INTEGER NOT NULL DEFAULT 0",
+    },
     "aisettings": {
         "connect_timeout": "INTEGER NOT NULL DEFAULT 10",
         "reply_timeout": "INTEGER NOT NULL DEFAULT 300",

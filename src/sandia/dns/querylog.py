@@ -149,18 +149,23 @@ def clear_log(settings: Settings) -> None:
     cleared_file(settings).write_text(str(int(time.time()) + 1))
 
 
-def load_dns_queries(settings: Settings) -> tuple[list[DnsQuery], str | None]:
-    """(queries oldest first, reason the log is unavailable or None)."""
-    queries, unavailable = _read_queries(settings)
+def load_dns_queries(
+    settings: Settings, since: float | None = None, until: float | None = None
+) -> tuple[list[DnsQuery], str | None]:
+    """(queries oldest first, reason the log is unavailable or None). since and
+    until (epoch seconds) narrow it, and the journal is asked for only that part."""
+    queries, unavailable = _read_queries(settings, since, until)
     oldest = time.time() - retention.get(settings) * 86400
+    if since is not None:
+        oldest = max(oldest, since)
     try:
         oldest = max(oldest, int(cleared_file(settings).read_text()))
     except (OSError, ValueError):
         pass
-    return [q for q in queries if q.epoch >= oldest], unavailable
+    return [q for q in queries if q.epoch >= oldest and (until is None or q.epoch <= until)], unavailable
 
 
-def _read_queries(settings: Settings) -> tuple[list[DnsQuery], str | None]:
+def _read_queries(settings: Settings, since: float | None, until: float | None) -> tuple[list[DnsQuery], str | None]:
     path = settings.dns_log_path
     if path == JOURNAL and not settings.dummy_data:
         text, unavailable = read_journal(
@@ -168,6 +173,8 @@ def _read_queries(settings: Settings) -> tuple[list[DnsQuery], str | None]:
             settings.unbound_service_name,
             DNS_JOURNAL_LINES,
             MAX_LOG_BYTES * 4,
+            since,
+            until,
         )
         return ([], unavailable) if unavailable else (parse_query_log(text), None)
     if not path.exists():

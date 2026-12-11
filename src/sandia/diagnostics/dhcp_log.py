@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -117,13 +118,23 @@ JOURNAL_LINES = 20_000
 
 
 def read_journal(
-    settings: Settings, unit: str | None = None, lines: int = JOURNAL_LINES, max_bytes: int = MAX_LOG_BYTES
+    settings: Settings,
+    unit: str | None = None,
+    lines: int = JOURNAL_LINES,
+    max_bytes: int = MAX_LOG_BYTES,
+    since: float | None = None,
+    until: float | None = None,
 ) -> tuple[str, str | None]:
     """The service's (default: the DHCP server's) recent journal entries in
-    syslog-style "short" format, which the log parsers accept."""
+    syslog-style "short" format, which the log parsers accept. since and until
+    (epoch seconds) make journalctl read only that part."""
+    window = []
+    for flag, moment in (("--since", since), ("--until", until)):
+        if moment is not None:
+            window += [flag, time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(moment))]
     try:
         result = subprocess.run(
-            ["journalctl", "--unit", unit or settings.service_name, "--output", "short", "--no-pager", "--lines", str(lines)],
+            ["journalctl", "--unit", unit or settings.service_name, "--output", "short", "--no-pager", "--lines", str(lines), *window],
             capture_output=True,
             text=True,
             timeout=30,

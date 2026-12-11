@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ _("DNS Service") }} - Sandia{% endblock %}
+{% block content %}
+<div class="flex items-center justify-between mb-6">
+  <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('service', 'w-5 h-5 text-slate-500') }} {{ service_name }}</h1>
+  <a href="/dns" class="flex items-center gap-1.5 text-sm text-slate-300 hover:underline">{{ icon('globe', 'w-4 h-4') }} {{ _("DNS overview") }}</a>
+</div>
+
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-6 mb-6">
+  <div id="service-status" hx-get="/dns/service/status" hx-trigger="every 5s" hx-swap="innerHTML">
+    {% include "service/_status.html" %}
+  </div>
+</div>
+
+{% if user.role in ('admin', 'operator') %}
+<div class="flex gap-3">
+  <form method="post" action="/dns/service/restart">{{ csrf_input() }}
+    <button class="flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 hover:from-pink-400 hover:to-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Restart") }}</button>
+  </form>
+  {% if user.role == 'admin' %}
+  <form method="post" action="/dns/service/{{ 'disable' if enabled else 'enable' }}">{{ csrf_input() }}
+    <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('power', 'w-4 h-4') }} {{ _("Disable at boot") if enabled else _("Enable at boot") }}</button>
+  </form>
+  {% endif %}
+</div>
+{% endif %}
+{% endblock %}
