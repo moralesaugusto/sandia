@@ -155,6 +155,21 @@ def test_configured_interfaces():
     assert kea.configured_interfaces(KEA_CONF.read_text()) == ["eth0"]
 
 
+def test_writes_keep_retrying_sockets_for_boot_time_nic_delay():
+    text = KEA_CONF.read_text()
+    block = json.loads(kea.to_plain_json(kea.render_kea_config(text, kea.parse_kea_config(text))))["Dhcp4"]["interfaces-config"]
+    assert block["service-sockets-max-retries"] == 30
+    assert block["service-sockets-retry-wait-time"] == 5000
+    block = json.loads(kea.to_plain_json(kea.set_kea_interfaces(text, ["eth0", "eth1"])))["Dhcp4"]["interfaces-config"]
+    assert block["service-sockets-max-retries"] == 30
+
+
+def test_socket_retry_values_set_by_the_admin_are_kept():
+    text = KEA_CONF.read_text().replace('"interfaces": [ "eth0" ]', '"interfaces": [ "eth0" ], "service-sockets-max-retries": 3')
+    block = json.loads(kea.to_plain_json(kea.set_kea_interfaces(text, ["eth0"])))["Dhcp4"]["interfaces-config"]
+    assert block["service-sockets-max-retries"] == 3
+
+
 # --- leases ------------------------------------------------------------------
 
 

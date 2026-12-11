@@ -414,13 +414,26 @@ def render_kea_config(text: str, config: DhcpdConfig) -> str:
     _write_reservations(dhcp4, [host for host in hosts if host not in denied])
     _write_drop(dhcp4, [host.mac for host in denied if host.mac])
     _write_subnets(dhcp4, config)
+    _retry_socket_open(dhcp4)
     return patch_json(text, old, new)
+
+
+def _retry_socket_open(dhcp4: dict) -> None:
+    """Kea's default is to try opening its sockets once. At boot it often
+    starts before the NIC is up, finds the interface down, gives up and then
+    serves nothing until something reloads it. Keep trying for 2.5 minutes;
+    values already in the file win."""
+    block = dhcp4.setdefault("interfaces-config", {})
+    if block.get("interfaces"):
+        block.setdefault("service-sockets-max-retries", 30)
+        block.setdefault("service-sockets-retry-wait-time", 5000)
 
 
 def set_kea_interfaces(text: str, interfaces: list[str]) -> str:
     old = _load_for_write(text)
     new = copy.deepcopy(old)
     new.setdefault("Dhcp4", {}).setdefault("interfaces-config", {})["interfaces"] = interfaces
+    _retry_socket_open(new["Dhcp4"])
     return patch_json(text, old, new)
 
 

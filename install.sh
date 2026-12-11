@@ -92,6 +92,14 @@ if [ "$want_kea" = yes ]; then
     step "Fixing /etc/kea ownership (root:_kea, 750)"
     chown root:_kea /etc/kea
     chmod 750 /etc/kea
+
+    # Kea tries to open its sockets once; started before the NICs are up it
+    # serves nothing until reloaded. Start it after the network is online.
+    step "Ordering Kea after network-online.target"
+    install -d /etc/systemd/system/kea-dhcp4-server.service.d
+    printf '[Unit]\nWants=network-online.target\nAfter=network-online.target\n' \
+        > /etc/systemd/system/kea-dhcp4-server.service.d/sandia-network.conf
+    systemctl daemon-reload
 fi
 
 # Unbound listens on localhost only until you change it in Sandia (DNS >

@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Fixed
+- Kea serving nothing after a reboot until Apply was clicked: it started before its network interfaces were up and gave up opening sockets. Saving the configuration from Sandia now sets Kea's socket retry (30 tries, 5 seconds apart) unless the file already sets it, and `install.sh` starts Kea after `network-online.target`.
+
 ## 1.6.2
 
 ### Added
