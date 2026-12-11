@@ -2,11 +2,6 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
-
-### Fixed
-- The AdGuard DNS filter and AdAway default lists are now also offered, switched off with an on/off switch, on installs that already had a DNS configuration. Switching one on downloads it first. A list you remove is not offered again.
-
 ## 1.6.0
 
 ### Added
@@ -16,7 +11,7 @@ All notable changes to this project are documented here.
 - DNS settings: Cloudflare, Quad9 and Google as one-click encrypted (DNS-over-TLS) upstream toggles, and a choice between spreading queries over all upstreams or preferring the fastest (`fast-server-permil`). Unbound sends each query to one upstream and cannot query several in parallel.
 - Statistics history and the queries shown can be kept for 24 hours, 7, 30 or 90 days, and a button wipes all statistics and hides all logged queries.
 - Vendors in the DNS query log, overview top clients, Leases and Devices come from the IEEE registry, which is now downloaded once in the background when missing (About > Update OUI database refreshes it).
-- Fresh DNS configurations listen on all interfaces and allow all clients, and offer the AdGuard DNS filter and AdAway default lists switched off. Blocklists have an on/off switch.
+- Fresh DNS configurations listen on all interfaces and allow all clients, and offer the AdGuard DNS filter and AdAway default lists switched off; existing DNS configurations are offered them too, and a list you remove is not offered again. Blocklists have an on/off switch (switching a never-downloaded list on downloads it first).
 - Unbound DNS management, next to Kea (`/dns`, shown when `unbound` is installed or `SANDIA_DNS=1`): an overview with live counters, a history graph, top domains, blocked domains and clients, and a health check; a filterable query log with right-click block, allow, flush and device links; custom rules in AdGuard syntax (block, allow, rewrite, hosts-style); local DNS records with reverse records; RPZ blocklists that Unbound downloads itself, with their loaded state; settings for listeners, allowed clients, upstream resolvers (plain or DNS-over-TLS), DNS-over-TLS and DNS-over-HTTPS with a generated or uploaded certificate, caching and logging; a Raw DNS config page. Changes go through the same review, apply, automatic rollback and Keep/Roll back banner as DHCP changes, and DNS backups appear on the Backups page. `install.sh` now installs Unbound.
 - `install.sh --with kea|unbound|both` chooses what to install (it asks if you do not say, and does not add anything without a terminal when a server is already installed). Running it again later adds the other server. All menus stay visible; a page whose server is missing says to run the installer, and the DHCP pages show a notice when Kea is missing. Which server is present is looked up for every request, so installing one later needs no Sandia restart.
 - Blocklists can be disabled and enabled again. A disabled list is kept but not given to Unbound or updated.
