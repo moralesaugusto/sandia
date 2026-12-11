@@ -1,39 +1,13 @@
 {% from "base.html" import icon with context %}
 {% if query %}
 <div class="bg-slate-800 border border-slate-700 rounded-lg shadow-xl overflow-hidden text-sm max-h-80 overflow-y-auto">
-  <a href="/devices?q={{ query | urlencode }}" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700 border-b border-slate-700">
-    {{ icon('devices', 'w-4 h-4 text-emerald-400') }}
-    <span>{{ _('Search devices for "{query}"', query=query) }}</span>
+  {% for r in results %}
+  <a href="{{ r.href }}" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">
+    {{ icon('settings', 'w-4 h-4 text-emerald-400') }}
+    <span>{{ r.label }}{% if r.section %} <span class="text-slate-500">{{ r.section }}</span>{% endif %}</span>
   </a>
-  {% if reservations %}
-  <div class="px-3 py-1.5 text-xs uppercase text-slate-500 bg-slate-900/50">{{ _("Reservations") }}</div>
-  {% for r in reservations %}
-  <a href="/reservations/{{ r.name }}/edit" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">
-    {{ icon(r.icon, 'w-4 h-4 text-emerald-400') }}
-    <span>{{ r.name }} <span class="text-slate-500">{{ r.fixed_address or '' }}</span></span>
-  </a>
+  {% else %}
+  <div class="px-3 py-2 text-slate-500">{{ _('No page or setting matches "{query}"', query=query) }}</div>
   {% endfor %}
-  {% endif %}
-  {% if leases %}
-  <div class="px-3 py-1.5 text-xs uppercase text-slate-500 bg-slate-900/50">{{ _("Leases") }}</div>
-  {% for lease in leases %}
-  <a href="/leases?q={{ lease.ip }}" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">
-    {{ icon('leases', 'w-4 h-4 text-slate-500') }}
-    <span>{{ lease.ip }} <span class="text-slate-500">{{ lease.hostname or lease.mac or '' }}</span></span>
-  </a>
-  {% endfor %}
-  {% endif %}
-  {% if subnets %}
-  <div class="px-3 py-1.5 text-xs uppercase text-slate-500 bg-slate-900/50">{{ _("Subnets") }}</div>
-  {% for subnet in subnets %}
-  <a href="/subnets/{{ subnet.key }}/edit" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">
-    {{ icon('subnets', 'w-4 h-4 text-slate-500') }}
-    <span>{{ subnet.network }}/{{ subnet.netmask }}</span>
-  </a>
-  {% endfor %}
-  {% endif %}
-  {% if not reservations and not leases and not subnets %}
-  <div class="px-3 py-2 text-slate-500">{{ _('No matches in reservations, leases, or subnets for "{query}"', query=query) }}</div>
-  {% endif %}
 </div>
 {% endif %}

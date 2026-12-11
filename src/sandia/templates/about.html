@@ -28,7 +28,7 @@
 </div>
 
 <p class="text-sm text-slate-500 mt-6">
-  {{ _('Sandia is a standalone web UI for managing a Kea DHCPv4 server.') }}
+  {{ _('Sandia is a standalone web UI for managing a Kea DHCPv4 server and an Unbound DNS resolver.') }}
   {{ _('See INSTRUCTIONS.md in the project directory for setup and usage.') }}
 </p>
 
@@ -54,6 +54,30 @@
 <p class="text-sm text-slate-500 mt-3">
   {{ _('DHCP events (DISCOVER, OFFER, REQUEST, ACK, NAK, ...) are not stored in a database. Each time a page needs them, Sandia reads the last {mb} MB of the DHCP log and parses it. History therefore only reaches back as far as that window and whatever syslog rotation has not yet removed - often a few days to a few weeks, depending on traffic and what else writes to the log. This limits the Event Log, the "All available" range of the Wall of Shame, device activity on Device 360, and the log lines the AI assistant sees. Leases and configuration have no such limit: they come straight from the files the DHCP server itself maintains.', mb=window) }}
 </p>
+
+{% if unbound %}
+<h2 class="text-lg font-semibold mt-8 mb-3 flex items-center gap-2">{{ icon('globe', 'w-5 h-5 text-slate-500') }} {{ _('Unbound DNS') }}</h2>
+<div class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800">
+  {% for label, value, note in [
+    (_('Unbound version'), unbound.version or (_('not reported') if not unbound.error else _('unavailable: {error}', error=unbound.error)), _('asked from unbound-control status')),
+    (_('DNS service'), unbound.service_name, _('systemd unit')),
+    (_('DNS configuration'), unbound.conf_path, _('the file Sandia manages; read live on every page')),
+    (_('Control socket'), unbound.socket, _('statistics, cache flush, reload')),
+    (_('DNS queries'), unbound.log_source, _('last {n} log lines, parsed fresh each time', n='{:,}'.format(unbound.log_lines))),
+    (_('DNS history kept'), _('{n} days', n=unbound.retention_days), _('statistics samples are stored in the Sandia database; queries are not stored')),
+    (_('Certificates'), unbound.tls_dir, _('encrypted DNS certificate and key')),
+    (_('Blocklists'), unbound.rpz_dir, _('downloaded lists loaded by Unbound')),
+  ] %}
+  <div class="px-4 py-3 flex items-start justify-between text-sm gap-4">
+    <span class="text-slate-500 shrink-0">{{ label }}</span>
+    <span class="text-right min-w-0">
+      <span class="block text-slate-200 font-mono break-all">{{ value }}</span>
+      <span class="block text-xs text-slate-500">{{ note }}</span>
+    </span>
+  </div>
+  {% endfor %}
+</div>
+{% endif %}
 
 <h2 class="text-lg font-semibold mt-8 mb-3 flex items-center gap-2">{{ icon('database', 'w-5 h-5 text-slate-500') }} {{ _('OUI vendor database') }}</h2>
 <div class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800">

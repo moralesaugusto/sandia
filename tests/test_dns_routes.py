@@ -931,3 +931,36 @@ def test_unbound_service_status_lives_on_its_own_page_not_in_dns_settings(dns_se
     assert 'action="/dns/service/restart"' not in admin.get("/dns/settings").text
     done = admin.post("/dns/service/restart")
     assert done.status_code == 303 and done.headers["location"] == "/dns/service"
+
+
+def test_sidebar_search_finds_pages_and_settings_not_data(dns_settings, admin_client):
+    page = admin_client.get("/search/suggest", params={"q": "raw"}).text
+    assert 'href="/config/raw"' in page and "DHCP Raw Config" in page
+    lease_time = admin_client.get("/search/suggest", params={"q": "lease time"}).text
+    assert "Default lease time" in lease_time and 'href="/settings"' in lease_time  # an option opens its page
+    assert 'href="/dns/settings"' in admin_client.get("/search/suggest", params={"q": "doh"}).text  # matches keywords too
+    data = admin_client.get("/search/suggest", params={"q": "192.168.1.50"}).text
+    assert "No page or setting matches" in data and "printer" not in data  # data has its own search
+
+
+def test_about_page_describes_unbound_and_where_its_data_comes_from(dns_settings, viewer_client, monkeypatch):
+    from sandia.routers import about as about_router
+
+    async def status(settings, *args):
+        return "version: 1.26.2\nverbosity: 1\nthreads: 2\n"
+
+    monkeypatch.setattr(about_router, "run_control", status)
+    page = viewer_client.get("/about").text
+    assert "Unbound DNS" in page and "1.26.2" in page and "unbound-control status" in page
+    assert str(dns_settings.unbound_conf_path) in page and "30 days" in page
+    assert "queries are not stored" in page
+
+    async def broken(settings, *args):
+        raise about_router.UnboundControlError("socket missing")
+
+    monkeypatch.setattr(about_router, "run_control", broken)
+    assert "unavailable: socket missing" in viewer_client.get("/about").text
+
+
+def test_about_page_has_no_unbound_section_without_dns(viewer_client):
+    assert "Unbound version" not in viewer_client.get("/about").text

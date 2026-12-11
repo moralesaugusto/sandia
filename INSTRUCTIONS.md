@@ -172,7 +172,7 @@ git pull
 ./install.sh --with kea --service    # or --with both; runs uv sync and restarts Sandia
 ```
 
-`git pull` alone is not enough. The About page reads the version from the installed package, which `uv sync` updates, and the running service only loads new code when it restarts. Without the installer: `uv sync --frozen --no-dev && systemctl restart sandia`.
+`git pull` alone is not enough: the running service only loads the new code when it restarts, and new dependencies need `uv sync`. The About page shows the version from `pyproject.toml`, so it updates after the restart. Without the installer: `uv sync --frozen --no-dev && systemctl restart sandia`.
 
 ### Going back to `main`
 

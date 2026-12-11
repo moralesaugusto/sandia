@@ -330,13 +330,6 @@ def test_devices_list_hides_bulk_controls_from_viewer(viewer_client, settings):
     assert b'name="macs"' not in response.content
 
 
-def test_global_search_offers_device_search_link(admin_client, settings):
-    _seed(settings)
-    response = admin_client.get("/search/suggest", params={"q": "cc:cc:cc:cc:cc:03"})
-    assert response.status_code == 200
-    assert b"/devices?q=cc" in response.content
-
-
 def test_dashboard_shows_device_counts(admin_client, settings):
     _seed(settings)
     response = admin_client.get("/")

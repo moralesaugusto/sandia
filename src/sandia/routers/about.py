@@ -12,6 +12,9 @@ from ..audit import log_action
 from ..config import JOURNAL, Settings, get_settings
 from ..db import get_session
 from ..diagnostics.dhcp_log import MAX_LOG_BYTES, log_source_label
+from ..dns import retention
+from ..dns.ctrl import UnboundControlError, run_control
+from ..dns.querylog import DNS_JOURNAL_LINES
 from ..i18n import _
 from ..models import User
 from ..rendering import render, set_flash
@@ -38,8 +41,40 @@ def _humanize_uptime(seconds: float) -> str:
     return " ".join(parts)
 
 
+async def _unbound(settings: Settings) -> dict | None:
+    """What Unbound itself reports (`unbound-control status`), or why it could not."""
+    if not settings.dns_enabled:
+        return None
+    info = {
+        "service_name": settings.unbound_service_name,
+        "conf_path": str(settings.unbound_conf_path),
+        "socket": str(settings.unbound_control_socket),
+        "tls_dir": str(settings.unbound_tls_dir),
+        "rpz_dir": str(settings.unbound_rpz_dir),
+        "log_source": "systemd journal (" + settings.unbound_service_name + ")"
+        if settings.dns_log_path == JOURNAL and not settings.dummy_data
+        else str(settings.dns_log_path),
+        "log_lines": DNS_JOURNAL_LINES,
+        "retention_days": retention.get(settings),
+        "version": None,
+        "error": None,
+    }
+    if settings.dummy_data:
+        return info  # no daemon to ask
+    try:
+        status = await run_control(settings, "status")
+    except (UnboundControlError, OSError) as exc:
+        info["error"] = str(exc)
+        return info
+    for line in status.splitlines():
+        key, _sep, value = line.partition(":")
+        if key.strip() == "version":
+            info["version"] = value.strip()
+    return info
+
+
 @router.get("/about")
-def about(
+async def about(
     request: Request,
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
@@ -73,6 +108,7 @@ def about(
         user=user,
         info=info,
         data_sources=data_sources,
+        unbound=await _unbound(settings),
         oui_status=oui_cache.status(settings.data_dir),
     )
 

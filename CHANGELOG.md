@@ -14,8 +14,11 @@ All notable changes to this project are documented here.
 - Wall of Shame: a DNS part below the abandoned leases with the most blocked clients, the chattiest clients, the same name asked again and again by one client, and the clients with the most failed lookups (NXDOMAIN, SERVFAIL, REFUSED). Plain counts from the query log for the same 24 hours, 7 days or all available, each count linking to the matching queries.
 - Sidebar: Reservations, Leases and Interfaces are grouped under a new DHCP menu. Advanced Settings gains DNS Raw Config and DNS Service (the Unbound status, restart and enable at boot, moved from DNS > Settings); the existing entries are now called DHCP Raw Config and DHCP Service.
 - The Dashboard says it is a front end for Kea DHCPv4 and the Unbound resolver; the backend badge beside the logo in the sidebar is gone.
+- The About page has an Unbound DNS section: the version Unbound reports, the service, the managed config file, the control socket, where the DNS queries are read from and how many log lines, how long history is kept, and the certificate and blocklist folders.
 
 ### Changed
+- The sidebar search box now searches pages and settings (for example "raw", "lease time" or "doh") instead of leases, reservations and subnets, which have their own search on their pages. It only lists what the signed-in role can open.
+- The About page and `sandia --version` read the version from `pyproject.toml` in a source checkout, so it follows `git pull` without waiting for `uv sync`. Restart the service to load the pulled code.
 - Version bumped to 1.6.1.
 
 ## 1.6.0

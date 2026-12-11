@@ -502,27 +502,15 @@ def test_leases_table_headers_are_clickable_and_show_sort_indicator(admin_client
     assert b"&#9650;" in response.content  # ascending-sort arrow on the active column
 
 
-def test_global_search_matches_reservation_and_lease(admin_client):
-    response = admin_client.get("/search/suggest", params={"q": "printer"})
-    assert response.status_code == 200
-    assert b"Reservations" in response.content
-    assert b"/reservations/printer/edit" in response.content
-    assert b"Leases" in response.content
+def test_sidebar_search_hides_what_the_role_cannot_open(viewer_client):
+    assert 'href="/users"' not in viewer_client.get("/search/suggest", params={"q": "users"}).text
 
 
-def test_global_search_matches_by_ip(admin_client):
-    response = admin_client.get("/search/suggest", params={"q": "192.168.1.50"})
-    assert response.status_code == 200
-    assert b"printer" in response.content
+def test_sidebar_search_offers_users_to_admins(admin_client):
+    assert 'href="/users"' in admin_client.get("/search/suggest", params={"q": "users"}).text
 
 
-def test_global_search_no_match(admin_client):
-    response = admin_client.get("/search/suggest", params={"q": "no-such-thing-xyz"})
-    assert response.status_code == 200
-    assert b"No matches" in response.content
-
-
-def test_global_search_empty_query_returns_nothing(admin_client):
+def test_sidebar_search_empty_query_returns_nothing(admin_client):
     response = admin_client.get("/search/suggest", params={"q": ""})
     assert response.status_code == 200
     assert response.content.strip() == b""
@@ -727,3 +715,13 @@ def test_subnet_edit_form_leaves_unset_options_empty(operator_client):
     # Saving the form unchanged must not write "None" as the DNS servers.
     page = operator_client.get("/subnets/192.168.1.0_255.255.255.0/edit").text
     assert 'value="None"' not in page
+
+
+def test_version_comes_from_pyproject_in_a_source_checkout():
+    import tomllib
+    from pathlib import Path
+
+    import sandia
+
+    root = Path(sandia.__file__).resolve().parents[2]
+    assert sandia.__version__ == tomllib.loads((root / "pyproject.toml").read_text())["project"]["version"]
