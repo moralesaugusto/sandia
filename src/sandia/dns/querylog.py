@@ -179,11 +179,20 @@ def _read_queries(settings: Settings) -> tuple[list[DnsQuery], str | None]:
     return parse_query_log(text), None
 
 
+def facets(queries: list[DnsQuery], macs: dict[str, str], vendor_of, limit: int = 200) -> dict:
+    """What is in the log, for the filter lists: clients and vendors with their
+    query counts, most active first."""
+    clients = Counter(q.client for q in queries)
+    vendors = Counter((vendor_of(macs[ip]) if ip in macs else None) or UNKNOWN_VENDOR for ip in clients.elements())
+    return {"clients": clients.most_common(limit), "vendors": vendors.most_common(limit)}
+
+
 def top(queries: list[DnsQuery], key, limit: int = 10) -> list[tuple[str, int]]:
     return Counter(key(q) for q in queries).most_common(limit)
 
 
-STATUSES = ("blocked", "allowed", "nxdomain", "servfail", "cached")
+STATUSES = ("blocked", "allowed", "noerror", "nxdomain", "servfail", "refused", "cached")
+UNKNOWN_VENDOR = "-"
 
 
 def filter_queries(
@@ -192,20 +201,35 @@ def filter_queries(
     qtype: str = "",
     status: str = "",
     macs: dict[str, str] | None = None,
+    vendor_of=None,
+    client: str = "",
+    vendor: str = "",
 ) -> list[DnsQuery]:
-    """Newest first. `text` matches the name, the client address or the
-    client's MAC address (`macs` maps client address to MAC)."""
+    """Newest first. `text` matches the name, the client address, the client's
+    MAC address or its vendor (`macs` maps client address to MAC, `vendor_of`
+    a MAC to its vendor). `client` and `vendor` are exact picks from the lists
+    the page offers; vendor UNKNOWN_VENDOR picks clients with none."""
     text = text.strip().lower()
     macs = macs or {}
+    vendors = {ip: (vendor_of(mac) if vendor_of and mac else None) or "" for ip, mac in macs.items()}
     out = []
     for query in reversed(queries):
-        if text and text not in query.name and text not in query.client and text not in macs.get(query.client, ""):
+        who = vendors.get(query.client, "")
+        if text and not any(text in field for field in (query.name, query.client, macs.get(query.client, ""), who.lower())):
+            continue
+        if client and query.client != client:
+            continue
+        if vendor and (who or UNKNOWN_VENDOR) != vendor:
             continue
         if qtype and query.qtype != qtype:
             continue
         if status == "blocked" and not query.blocked_by:
             continue
         if status == "allowed" and query.blocked_by:
+            continue
+        if status == "noerror" and query.rcode != "NOERROR":
+            continue
+        if status == "refused" and query.rcode != "REFUSED":
             continue
         if status == "nxdomain" and query.rcode != "NXDOMAIN":
             continue

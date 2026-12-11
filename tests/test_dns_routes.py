@@ -644,3 +644,19 @@ def test_lease_sync_copy_supplies_the_mac_for_the_query_log(dns_settings, admin_
     assert "Fetched 1 leases" in admin.post("/dns/integrations/fetch", follow_redirects=True).text
     page = admin.get("/dns/queries").text
     assert "3c:22:fb:12:34:56" in page
+
+
+def test_query_log_filters_by_vendor_client_and_answer_from_what_the_log_holds(dns_settings, viewer_client, tmp_path):
+    from sandia.dns.querylog import filter_queries, load_dns_queries
+    from sandia.vendors import lookup_vendor
+
+    _log_with_client(dns_settings, tmp_path)
+    queries, _unavailable = load_dns_queries(dns_settings)
+    macs = {"192.168.1.50": "ac:de:48:11:22:33"}  # Apple
+    pick = lambda **kw: [q.name for q in filter_queries(queries, macs=macs, vendor_of=lookup_vendor, **kw)]
+    assert pick(text="apple") == ["nas.example"] and pick(text="samsung") == []  # the search covers the vendor
+    assert pick(vendor="Apple") == ["nas.example"] and pick(vendor="-") == []
+    assert pick(client="192.168.1.50") == ["nas.example"] and pick(client="10.9.9.9") == []
+    assert pick(status="noerror") == ["nas.example"] and pick(status="nxdomain") == []
+    page = viewer_client.get("/dns/queries").text
+    assert 'name="client"' in page and 'name="vendor"' in page and "192.168.1.50" in page and "All vendors" in page

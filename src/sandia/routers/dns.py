@@ -35,7 +35,14 @@ from ..dns.model import (
 )
 from ..dns.options import GROUPS, OPTIONS, validate_option
 from ..dns.probe import QTYPES, ProbeError, probe
-from ..dns.querylog import STATUSES, clear_log, filter_queries, load_dns_queries, top
+from ..dns.querylog import (
+    STATUSES,
+    clear_log,
+    facets,
+    filter_queries,
+    load_dns_queries,
+    top,
+)
 from ..dns.stats import history, read_stats, summarize
 from ..dns.target import dns_target
 from ..errors import MissingComponent
@@ -44,6 +51,7 @@ from ..models import DnsStatSample, User
 from ..pending_changes import propose_change
 from ..rendering import render, set_flash
 from ..security import require_login, require_role
+from ..vendors import lookup_vendor
 
 MAX_ROWS = 500
 RANGES = {"24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400, "90d": 90 * 86400}
@@ -165,12 +173,13 @@ async def overview(
 
 
 def _query_context(
-    request: Request, settings: Settings, q: str, qtype: str, state: str
+    request: Request, settings: Settings, q: str, qtype: str, state: str, client: str = "", vendor: str = ""
 ) -> dict:
     queries, unavailable = load_dns_queries(settings)
     macs = _client_macs(settings)
-    matching = filter_queries(queries, q, qtype, state, macs)
+    matching = filter_queries(queries, q, qtype, state, macs, lookup_vendor, client, vendor)
     return {
+        "facets": facets(queries, macs, lookup_vendor),
         "queries": matching[:MAX_ROWS],
         "total": len(matching),
         "max_rows": MAX_ROWS,
@@ -196,10 +205,12 @@ async def query_log(
     q: str = "",
     qtype: str = "",
     state: str = "",
+    client: str = "",
+    vendor: str = "",
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
-    context = _query_context(request, settings, q, qtype, state)
+    context = _query_context(request, settings, q, qtype, state, client, vendor)
     return render(
         request,
         "dns/queries.html",
@@ -207,6 +218,8 @@ async def query_log(
         q=q,
         qtype=qtype,
         state=state,
+        client=client,
+        vendor=vendor,
         qtypes=list(QTYPES),
         states=STATUSES,
         log_enabled=_load(settings).log_queries,
@@ -220,6 +233,8 @@ async def query_table(
     q: str = "",
     qtype: str = "",
     state: str = "",
+    client: str = "",
+    vendor: str = "",
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
@@ -227,7 +242,7 @@ async def query_table(
         request,
         "dns/_queries_table.html",
         user=user,
-        **_query_context(request, settings, q, qtype, state),
+        **_query_context(request, settings, q, qtype, state, client, vendor),
     )
 
 

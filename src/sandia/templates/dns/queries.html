@@ -18,11 +18,19 @@
   {% if not oui_cached %}<p class="w-full text-xs text-slate-500">{{ _("Vendor names come from a short built-in list. Download the full IEEE registry with Update OUI database on the About page.") }} <a href="/about" class="text-emerald-400 hover:underline">{{ _("About") }}</a></p>{% endif %}
   <div class="relative w-full max-w-sm">
     <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">{{ icon('search', 'w-4 h-4') }}</span>
-    <input type="search" name="q" value="{{ q }}" placeholder="{{ _('Search domain, client or MAC...') }}" class="w-full rounded-lg bg-slate-800 border border-slate-700 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+    <input type="search" name="q" value="{{ q }}" placeholder="{{ _('Search domain, client, MAC or vendor...') }}" class="w-full rounded-lg bg-slate-800 border border-slate-700 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
   </div>
   <select name="state" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm">
     <option value="">{{ _("All answers") }}</option>
-    {% for s in states %}<option value="{{ s }}" {% if state == s %}selected{% endif %}>{{ {'blocked': _('Blocked'), 'allowed': _('Not blocked'), 'nxdomain': 'NXDOMAIN', 'servfail': 'SERVFAIL', 'cached': _('Answered from cache')}[s] }}</option>{% endfor %}
+    {% for s in states %}<option value="{{ s }}" {% if state == s %}selected{% endif %}>{{ {'blocked': _('Blocked'), 'allowed': _('Not blocked'), 'noerror': 'NOERROR', 'nxdomain': 'NXDOMAIN', 'servfail': 'SERVFAIL', 'refused': 'REFUSED', 'cached': _('Answered from cache')}[s] }}</option>{% endfor %}
+  </select>
+  <select name="client" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm max-w-[16rem]">
+    <option value="">{{ _("All clients") }}</option>
+    {% for ip, n in facets.clients %}<option value="{{ ip }}" {% if client == ip %}selected{% endif %}>{{ ip }}{% if client_names.get(ip) %} {{ client_names[ip] }}{% endif %}{% if client_macs.get(ip) %} ({{ client_macs[ip] }}){% endif %} - {{ n }}</option>{% endfor %}
+  </select>
+  <select name="vendor" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm max-w-[14rem]">
+    <option value="">{{ _("All vendors") }}</option>
+    {% for v, n in facets.vendors %}<option value="{{ v }}" {% if vendor == v %}selected{% endif %}>{{ _("Unknown vendor") if v == "-" else v }} - {{ n }}</option>{% endfor %}
   </select>
   <select name="qtype" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm">
     <option value="">{{ _("All types") }}</option>

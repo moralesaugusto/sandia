@@ -1180,4 +1180,8 @@ ES: dict[str, str] = {
     "The host name was not found. Use its IP address, or check the name.": "No se encontró el nombre del host. Use su dirección IP o compruebe el nombre.",
     "This machine cannot reach that address.": "Esta máquina no puede llegar a esa dirección.",
     "The lease file path does not exist on that machine.": "La ruta del archivo de concesiones no existe en esa máquina.",
+    "All clients": "Todos los clientes",
+    "All vendors": "Todos los fabricantes",
+    "Unknown vendor": "Fabricante desconocido",
+    "Search domain, client, MAC or vendor...": "Buscar dominio, cliente, MAC o fabricante...",
 }
