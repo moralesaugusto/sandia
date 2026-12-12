@@ -129,66 +129,33 @@ When Sandia runs on a different machine than Kea, the DNS query log cannot know 
 
 The private key never leaves `/var/lib/sandia/lease-sync` (mode 0600). Leases known to the local Kea take priority over the copied file. The user needs read access to the file (`/var/lib/kea` is readable by root and `_kea`).
 
-## Trying the beta branch
+## Updating
 
-The `beta` branch adds Unbound DNS management (query log, statistics, rules, rewrites, AdGuard-format blocklists, DNS-over-TLS/HTTPS) and an installer that can install Kea, Unbound or both. `main` is unchanged. Always run the installer as root.
-
-### New machine
-
-```bash
-apt-get install -y git
-git clone -b beta https://github.com/moralesaugusto/sandia.git /opt/sandia
-/opt/sandia/install.sh --with both      # or --with kea, or --with unbound
-```
-
-It prints the URL and the generated admin password. Debian's Unbound listens on localhost only until you save a DNS change in Sandia; Sandia's defaults then listen on all interfaces and allow all clients, so narrow them in DNS > Settings if the machine is reachable from untrusted networks.
-
-### Machine that already runs Sandia from `main`
-
-This assumes Sandia was installed with `install.sh` into `/opt/sandia`. Its data (`/var/lib/sandia`) and Kea's configuration are kept.
+This assumes Sandia was installed with `install.sh` into `/opt/sandia` from a git clone. Its data (`/var/lib/sandia`) and Kea's configuration are kept. Always run the installer as root.
 
 ```bash
 # 1. Back up (copies of the Sandia data and the Kea config)
 cp -a /var/lib/sandia /var/lib/sandia.bak
 cp -a /etc/kea /etc/kea.bak
 
-# 2. Switch to the beta branch
+# 2. Get the new code
 cd /opt/sandia
 git status --short          # must be empty; commit or stash local changes first
-git fetch origin
-git checkout beta
+git pull
 
 # 3. Update the Python environment and restart Sandia
-./install.sh --with kea --service
+./install.sh --with kea --service    # or --with both
 ```
 
-`--with kea` keeps the machine DHCP-only: nothing else is installed, and the DNS menu shows a notice saying Unbound is not installed. To add DNS as well, use `--with both` (or run the script again later). The database gets its new table by itself, your users, settings and backups stay as they are, and Kea's configuration is not touched. If `/opt/sandia` was not installed from a git clone, clone the beta branch into a new directory and run its `install.sh` instead.
+`git pull` alone is not enough: the running service only loads the new code when it restarts, and new dependencies need `uv sync`. Without the installer: `uv sync --frozen --no-dev && systemctl restart sandia`. The About page shows the new version after the restart.
 
-Unbound note: if `systemd-resolved` is running, it holds port 53 on 127.0.0.53 and stops Unbound listening on every address. Disable it first if you want Unbound to serve your network (see the README).
+Coming from a version before 1.6 (no DNS): `--with kea` keeps the machine DHCP-only, nothing else is installed, and the DNS menu shows a notice saying Unbound is not installed. To add DNS, use `--with both` (or run the script again later). The database gets its new tables by itself, and users, settings and backups stay as they are. Debian's Unbound listens on localhost only until you save a DNS change in Sandia; Sandia's defaults then listen on all interfaces and allow all clients, so narrow them in DNS > Settings if the machine is reachable from untrusted networks. If `systemd-resolved` is running, it holds port 53 on 127.0.0.53 and stops Unbound listening on every address; disable it first if you want Unbound to serve your network (see the README).
 
-### Updating later
+## The beta branch
 
-```bash
-cd /opt/sandia
-git pull
-./install.sh --with kea --service    # or --with both; runs uv sync and restarts Sandia
-```
+`main` holds released versions; `beta` is where the next one is tested before it is merged into `main`. To follow it: `git -C /opt/sandia checkout beta`, then step 3 above; `git checkout main` and step 3 go back. Apply or cancel pending changes before switching back, since an older version may not know them.
 
-`git pull` alone is not enough: the running service only loads the new code when it restarts, and new dependencies need `uv sync`. The About page shows the version from `pyproject.toml`, so it updates after the restart. Without the installer: `uv sync --frozen --no-dev && systemctl restart sandia`.
-
-### Going back to `main`
-
-```bash
-cd /opt/sandia
-git checkout main
-./install.sh --with kea --service
-```
-
-Unbound and its configuration stay on the machine, unmanaged. If you used the DNS pages, apply or cancel any pending DNS change first: `main` does not know about them. Restore `/var/lib/sandia.bak` only if something is wrong with the data.
-
-### Reporting problems
-
-Say which branch and commit you ran (`git -C /opt/sandia log -1 --oneline`), what you did, and the output of `journalctl -u sandia -n 50`.
+When reporting a problem, say which branch and commit you ran (`git -C /opt/sandia log -1 --oneline`), what you did, and the output of `journalctl -u sandia -n 50`.
 
 ## Prerequisites
 

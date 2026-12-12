@@ -167,7 +167,7 @@ Kea (DHCP) and Unbound (DNS) are both optional: pass `--with kea`, `--with unbou
 
 Unbound is installed from Debian's own package, which listens on localhost only. The first DNS change you save in Sandia writes its own settings, and by default those listen on all interfaces and allow all clients, so restrict them in DNS > Settings if the machine can be reached from networks you do not trust (an open resolver can be abused for amplification attacks). If `systemd-resolved` is running, it holds `127.0.0.53:53` and stops Unbound from listening on every address. The installer prints a note but does not stop it, since that changes how this machine resolves names. To let Unbound listen on port 53 of all addresses, run `systemctl disable --now systemd-resolved` yourself first.
 
-To try the `beta` branch on a new machine or on one that already runs `main`, see [Trying the beta branch](INSTRUCTIONS.md#trying-the-beta-branch).
+To update an existing install, see [Updating](INSTRUCTIONS.md#updating); the `beta` branch is described under [The beta branch](INSTRUCTIONS.md#the-beta-branch).
 
 ### Kea does not answer after a reboot
 
