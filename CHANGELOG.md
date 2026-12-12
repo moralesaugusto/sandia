@@ -10,6 +10,7 @@ All notable changes to this project are documented here.
 - Menu groups you open stay open on the next page, and `/` jumps to the sidebar search.
 
 ### Added
+- Portuguese (Brazilian): the whole interface is available in Portuguese (EN | ES | FR | PT switch), and the AI assistant replies in Portuguese when it is selected.
 - French: the whole interface is available in French (EN | ES | FR switch), and the AI assistant replies in French when it is selected.
 - Pending review: changes you prepared but neither applied nor cancelled are listed, with a count in the menu, so they can be finished or discarded.
 

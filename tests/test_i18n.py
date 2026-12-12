@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 from sandia import i18n
 from sandia.i18n_es import ES
 from sandia.i18n_fr import FR
+from sandia.i18n_pt import PT
 from sandia.models import User
 
 SRC = Path(__file__).parent.parent / "src" / "sandia"
@@ -18,7 +19,7 @@ KEY = re.compile(r"""\bN?_\(\s*("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')""")
 def _source_keys() -> set[str]:
     keys = set()
     for path in [*SRC.rglob("*.py"), *SRC.rglob("*.html")]:
-        if path.name in ("i18n_es.py", "i18n_fr.py"):
+        if path.name in ("i18n_es.py", "i18n_fr.py", "i18n_pt.py"):
             continue
         keys.update(ast.literal_eval(m.group(1)) for m in KEY.finditer(path.read_text()))
     return keys
@@ -50,6 +51,22 @@ def test_switching_to_french_translates_pages_and_confirm_dialogs(operator_clien
     # Apostrophes in French text stay valid JavaScript in confirm() handlers.
     page = operator_client.get("/reservations").text
     assert "confirm(&#34;Supprimer toutes les r\\u00e9servations s\\u00e9lectionn\\u00e9es ?&#34;)" in page
+
+
+def test_every_translatable_string_has_a_portuguese_entry():
+    missing = sorted(_source_keys() - PT.keys())
+    assert not missing, f"Missing from i18n_pt.PT: {missing}"
+
+
+def test_portuguese_entries_keep_the_same_placeholders():
+    mismatched = [key for key, value in PT.items() if _placeholders(key) != _placeholders(value)]
+    assert not mismatched
+
+
+def test_switching_to_portuguese_translates_pages(operator_client):
+    operator_client.post("/account/language", data={"lang": "pt", "next": "/"})
+    body = operator_client.get("/").text
+    assert '<html lang="pt"' in body and ">Painel<" in body and "Concessões ativas" in body
 
 
 def test_spanish_entries_keep_the_same_placeholders():

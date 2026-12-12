@@ -34,7 +34,7 @@ Sandia includes an **AI assistant** that you connect to your own [Ollama](https:
 - **Private by design.** It talks only to the Ollama instance you choose, on your own network. Nothing is sent to a cloud service.
 - **Read-only.** The assistant explains and points you to the right page; it never changes your configuration.
 - **Two-minute setup.** Go to *System > AI Settings*, enter your Ollama server's IP, click *Load models* and pick one. The chat button appears for every user. Leave it unset and Sandia works exactly the same without it.
-- **Speaks your language.** Replies follow the language setting (English, Spanish or French), and the conversation stays open as you move between pages.
+- **Speaks your language.** Replies follow the language setting (English, Spanish, French or Portuguese), and the conversation stays open as you move between pages.
 
 ## Highlights
 
@@ -86,7 +86,7 @@ Active leases with MAC vendor lookup, state filters, sortable columns, CSV expor
 </td>
 <td width="50%" valign="top">
 
-### English, Spanish or French, dark or light
+### English, Spanish, French or Portuguese, dark or light
 Switch language and theme from any page; the choice is saved on your account. Acronyms and networking terms stay as sysadmins say them.
 
 <img src="screenshots/spanish-light.png" alt="Dashboard in Spanish with the light theme">

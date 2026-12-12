@@ -96,11 +96,12 @@ see "Kea DHCPv4" below.
   sends a snapshot of the service status, the DHCP config, active leases and
   the last 150 DHCP log lines to that server, so point it only at an
   Ollama instance you trust with that data.
-- English, Spanish and French UI: the EN | ES | FR switch in the top-right
-  corner (also on the login page). English is the default; the choice is
-  saved on your account. Acronyms, config keywords and the terms lease,
+- English, Spanish, French and Brazilian Portuguese UI: the EN | ES | FR | PT
+  switch in the top-right corner (also on the login page). English is the
+  default; the choice is saved on your account. Acronyms, config keywords and the terms lease,
   subnet, pool, host and gateway stay in English in the Spanish UI; the
-  French UI uses the usual French terms (bail, sous-réseau).
+  French and Portuguese UIs use their usual terms (bail, sous-réseau;
+  concessão, sub-rede).
 - Light/dark mode toggle (sidebar, and on the login page). Saved
   immediately in the browser session, and on the account once logged in,
   so it follows you to a new browser or device.

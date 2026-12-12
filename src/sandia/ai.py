@@ -58,7 +58,7 @@ def system_prompt(server: str, custom: str = "") -> str:
     # The data snapshot stays in English; only the reply language follows the UI.
     # A custom prompt uses plain replace, not format(), so stray braces are safe.
     base = custom.replace("{server}", server) if custom else SYSTEM_PROMPT.format(server=server)
-    return base + {"es": " Reply in Spanish.", "fr": " Reply in French."}.get(current_language(), "")
+    return base + {"es": " Reply in Spanish.", "fr": " Reply in French.", "pt": " Reply in Brazilian Portuguese."}.get(current_language(), "")
 
 
 def load_ai_settings(session: Session) -> AiSettings:

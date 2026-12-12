@@ -1,4 +1,4 @@
-"""English, Spanish and French UI text.
+"""English, Spanish, French and Portuguese UI text.
 
 English source strings are the catalog keys, so English needs no catalog
 and a missing entry falls back to English. The current language
@@ -12,9 +12,10 @@ from markupsafe import Markup
 
 from .i18n_es import ES
 from .i18n_fr import FR
+from .i18n_pt import PT
 
-LANGUAGES = {"en": "English", "es": "Español", "fr": "Français"}
-CATALOGS = {"es": ES, "fr": FR}
+LANGUAGES = {"en": "English", "es": "Español", "fr": "Français", "pt": "Português"}
+CATALOGS = {"es": ES, "fr": FR, "pt": PT}
 DEFAULT_LANGUAGE = "en"
 
 _lang: ContextVar[str] = ContextVar("lang", default=DEFAULT_LANGUAGE)

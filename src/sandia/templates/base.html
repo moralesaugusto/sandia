@@ -172,7 +172,7 @@
 {% macro lang_toggle(lang, next_path) %}
 <form method="post" action="/account/language" class="inline-flex rounded-lg border border-slate-700 bg-slate-900/80 p-0.5 text-xs font-medium backdrop-blur" aria-label="Language / Idioma / Langue">{{ csrf_input() }}
   <input type="hidden" name="next" value="{{ next_path }}">
-  {% for code, name in [('en', 'English'), ('es', 'Español'), ('fr', 'Français')] %}
+  {% for code, name in [('en', 'English'), ('es', 'Español'), ('fr', 'Français'), ('pt', 'Português')] %}
   <button type="submit" name="lang" value="{{ code }}" title="{{ name }}" aria-pressed="{{ 'true' if lang == code else 'false' }}"
     class="px-2 py-1 rounded-md transition-colors {% if lang == code %}bg-gradient-to-r from-pink-600/30 to-emerald-600/30 text-slate-100{% else %}text-slate-400 hover:text-slate-100{% endif %}">{{ code | upper }}</button>
   {% endfor %}
