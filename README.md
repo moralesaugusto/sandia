@@ -87,7 +87,7 @@ Active leases with MAC vendor lookup, state filters, sortable columns, CSV expor
 <td width="50%" valign="top">
 
 ### English, Spanish, French or Portuguese, dark or light
-Switch language and theme from any page; the choice is saved on your account. Acronyms and networking terms stay as sysadmins say them.
+Switch language and theme from any page; the choice is saved on your account. Acronyms stay as sysadmins say them; the Spanish UI also keeps lease, subnet and pool in English.
 
 <img src="screenshots/spanish-light.png" alt="Dashboard in Spanish with the light theme">
 
