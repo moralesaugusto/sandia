@@ -2,6 +2,17 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Changed
+- The menu is grouped by what things are for: DHCP (Reservations, Leases, Interfaces, Global Settings, Raw Config), DNS (now with its Raw Config), Diagnostics, and System (Service Status, Backups, Certificates, Advanced options, AI Settings, Users, Audit Log, About). "Advanced Settings" is gone.
+- Certificates has its own page again (System > Certificates); the DHCP global settings page holds only DHCP settings.
+- Menu groups you open stay open on the next page, and `/` jumps to the sidebar search.
+
+### Added
+- French: the whole interface is available in French (EN | ES | FR switch), and the AI assistant replies in French when it is selected.
+- Pending review: changes you prepared but neither applied nor cancelled are listed, with a count in the menu, so they can be finished or discarded.
+
 ## 1.6.3
 
 ### Fixed

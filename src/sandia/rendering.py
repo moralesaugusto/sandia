@@ -23,6 +23,10 @@ def render(request: Request, template_name: str, status_code: int = 200, **conte
         if context["user"].role in ("admin", "operator") and advanced.get(request.app.state.settings).rollback_banner:
             settings = request.app.state.settings
             context["rollbacks"] = [offer for offer in (rollback_offer(settings), rollback_offer(settings, "dns") if settings.dns_enabled else None) if offer]
+        if context["user"].role in ("admin", "operator"):
+            from .pending_changes import open_changes  # imports rendering itself
+
+            context["pending_reviews"] = len(open_changes(request.app.state.settings, context["user"]))
     context["flash"] = request.session.pop("flash", None)
     return templates.TemplateResponse(request, template_name, context, status_code=status_code)
 

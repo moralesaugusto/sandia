@@ -145,7 +145,7 @@ def test_sidebar_shows_wall_of_shame_under_diagnostics(admin_client, settings):
     response = admin_client.get("/diagnostics/wall-of-shame")
     assert b"Wall of Shame" in response.content
     assert b"/diagnostics/wall-of-shame" in response.content
-    assert b'<details class="group" open>' in response.content
+    assert b'<details class="group" data-nav-group="diagnose" open data-active>' in response.content
 
 
 def test_diagnostics_overview_links_to_wall_of_shame(admin_client, settings):

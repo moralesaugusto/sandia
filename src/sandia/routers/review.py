@@ -1,3 +1,5 @@
+import time
+
 from fastapi import APIRouter, Depends, Form, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session
@@ -13,7 +15,7 @@ from ..dns.review import assess_dns
 from ..dns.target import target_for
 from ..i18n import _
 from ..models import User
-from ..pending_changes import PendingChange, assess, discard, load
+from ..pending_changes import PendingChange, assess, discard, load, open_changes
 from ..rendering import render, set_flash
 from ..rollback_window import clear_apply, record_apply, rollback_offer
 from ..security import require_role
@@ -75,6 +77,16 @@ async def review_page(
     )
 
 
+@router.get("/config/pending")
+async def pending_list(
+    request: Request,
+    user: User = Depends(require_role("operator")),
+    settings: Settings = Depends(get_settings),
+):
+    """Changes this user prepared and left without applying or discarding."""
+    return render(request, "config/pending.html", user=user, changes=open_changes(settings, user), now=time.time())
+
+
 @router.post("/config/review/{token}/apply")
 async def review_apply(
     token: str,
@@ -110,13 +122,14 @@ async def review_apply(
 async def review_cancel(
     token: str,
     request: Request,
+    back: str = Form(""),
     user: User = Depends(require_role("operator")),
     settings: Settings = Depends(get_settings),
 ):
     change = _pending(settings, token, user)
     discard(settings, token)
     set_flash(request, _("Change discarded. Nothing was applied."))
-    return RedirectResponse(change.return_url, status_code=303)
+    return RedirectResponse(_local_url(back) if back else change.return_url, status_code=303)
 
 
 @router.post("/config/rollback")

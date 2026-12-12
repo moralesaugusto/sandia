@@ -884,11 +884,11 @@ def test_dhcp_missing_notice_only_where_dhcp_is_all_there_is(dns_settings, admin
     app.state.settings.dhcp_mode = "0"
     notice = "The Kea DHCP server is not installed"
     assert notice in admin_client.get("/leases").text
+    assert notice in admin_client.get("/settings").text  # DHCP global settings
     assert notice not in admin_client.get("/service").text  # Unbound is there
-    assert notice not in admin_client.get("/settings").text
+    assert notice not in admin_client.get("/settings/certificates").text
     app.state.settings.dns_enabled = False
     assert notice in admin_client.get("/service").text
-    assert notice in admin_client.get("/settings").text
 
 
 def _menu(page: str) -> tuple[str, dict[str, str]]:
@@ -902,22 +902,33 @@ def _menu(page: str) -> tuple[str, dict[str, str]]:
 
 def test_sidebar_groups_reservations_leases_and_interfaces_under_dhcp(dns_settings, viewer_client):
     loose, groups = _menu(viewer_client.get("/").text)
-    for href in ('href="/reservations"', 'href="/leases"', 'href="/interfaces"'):
+    for href in ('href="/reservations"', 'href="/leases"', 'href="/interfaces"', 'href="/config/raw"'):
         assert href in groups["DHCP"]
         assert href not in loose  # no longer loose in the menu
     assert 'href="/subnets"' in loose and 'href="/devices"' in loose
+    assert 'href="/settings"' not in groups["DHCP"]  # Global Settings is for operators
 
 
-def test_advanced_settings_has_both_raw_configs_and_both_services(dns_settings, viewer_client, app):
-    _loose, groups = _menu(viewer_client.get("/").text)
-    advanced = groups["Advanced Settings"]
-    for href in ("/config/raw", "/dns/raw", "/service", "/backups"):
-        assert f'href="{href}"' in advanced
-    assert "Service Status" in advanced and "DNS Raw Config" in advanced and "DNS Service" not in advanced
-    assert 'href="/dns/raw"' not in groups["DNS"]  # moved out of the DNS group
+def test_menu_groups_by_protocol_then_system(dns_settings, admin_client, app):
+    _loose, groups = _menu(admin_client.get("/").text)
+    assert list(groups) == ["DHCP", "DNS", "Diagnostics", "System"]
+    assert 'href="/settings"' in groups["DHCP"] and 'href="/config/raw"' in groups["DHCP"]
+    assert 'href="/dns/raw"' in groups["DNS"]
+    for href in ("/service", "/backups", "/settings/certificates", "/settings/advanced", "/settings/ai", "/users", "/audit", "/about"):
+        assert f'href="{href}"' in groups["System"]
     app.state.settings.dns_enabled = False
+    app.state.settings.dhcp_mode = "0"
+    _loose, groups = _menu(admin_client.get("/").text)
+    assert list(groups) == ["DHCP", "DNS", "Diagnostics", "System"]  # kept: their pages explain how to install
+    assert 'href="/dns/raw"' not in groups["DNS"]
+
+
+def test_system_shows_only_what_the_role_can_open(dns_settings, viewer_client):
     _loose, groups = _menu(viewer_client.get("/").text)
-    assert "/dns/raw" not in groups["Advanced Settings"]  # no Unbound, no Unbound entries
+    system = groups["System"]
+    assert 'href="/service"' in system and 'href="/about"' in system
+    for href in ("/settings/certificates", "/settings/advanced", "/settings/ai", "/users", "/audit"):
+        assert f'href="{href}"' not in system
 
 
 def test_service_status_page_shows_dhcp_and_dns_together(dns_settings, viewer_client, monkeypatch):
@@ -951,7 +962,7 @@ def test_service_status_page_has_no_dns_card_without_dns(viewer_client):
 
 def test_sidebar_search_finds_pages_and_settings_not_data(dns_settings, admin_client):
     page = admin_client.get("/search/suggest", params={"q": "raw"}).text
-    assert 'href="/config/raw"' in page and "DHCP Raw Config" in page
+    assert 'href="/config/raw"' in page and 'href="/dns/raw"' in page  # each Raw Config under its own server
     lease_time = admin_client.get("/search/suggest", params={"q": "lease time"}).text
     assert "Default lease time" in lease_time and 'href="/settings"' in lease_time  # an option opens its page
     assert 'href="/dns/settings"' in admin_client.get("/search/suggest", params={"q": "doh"}).text  # matches keywords too

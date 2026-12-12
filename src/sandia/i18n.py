@@ -1,7 +1,7 @@
-"""English/Spanish UI text.
+"""English, Spanish and French UI text.
 
 English source strings are the catalog keys, so English needs no catalog
-and a missing Spanish entry falls back to English. The current language
+and a missing entry falls back to English. The current language
 lives in a contextvar set once per request by LanguageMiddleware, so `_()`
 works the same in templates, routers and diagnostics code.
 """
@@ -11,8 +11,10 @@ from contextvars import ContextVar
 from markupsafe import Markup
 
 from .i18n_es import ES
+from .i18n_fr import FR
 
-LANGUAGES = {"en": "English", "es": "Español"}
+LANGUAGES = {"en": "English", "es": "Español", "fr": "Français"}
+CATALOGS = {"es": ES, "fr": FR}
 DEFAULT_LANGUAGE = "en"
 
 _lang: ContextVar[str] = ContextVar("lang", default=DEFAULT_LANGUAGE)
@@ -29,7 +31,8 @@ def N_(text: str) -> str:
 
 
 def _translate(text: str) -> str:
-    return ES.get(text, text) if _lang.get() == "es" else text
+    catalog = CATALOGS.get(_lang.get())
+    return catalog.get(text, text) if catalog else text
 
 
 def _(text: str, **kwargs) -> str:

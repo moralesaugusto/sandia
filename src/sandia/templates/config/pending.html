@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Pending review") }} - Sandia{% endblock %}
+{% block content %}
+<h1 class="text-xl font-semibold mb-1">{{ _("Pending review") }}</h1>
+<p class="text-sm text-slate-500 mb-6 max-w-2xl">{{ _("Changes you prepared but did not apply or cancel. Nothing in them has been applied. They expire after an hour, or as soon as the configuration changes another way.") }}</p>
+{% if changes %}
+<section class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800 max-w-3xl">
+  {% for change in changes %}
+  <div class="px-5 py-3 flex flex-wrap items-center justify-between gap-3 text-sm">
+    <div class="min-w-0">
+      <div class="text-slate-200">{{ change.detail }}</div>
+      <div class="text-xs text-slate-500">{{ "DNS" if change.target == "dns" else "DHCP" }} &middot; {{ _("{n} min ago", n=((now - change.created) // 60) | int) }}</div>
+    </div>
+    <div class="flex items-center gap-2">
+      <a href="/config/review/{{ change.token }}" class="rounded-md bg-emerald-700 hover:bg-emerald-600 text-white px-3 py-1.5">{{ _("Review") }}</a>
+      <form method="post" action="/config/review/{{ change.token }}/cancel">{{ csrf_input() }}<input type="hidden" name="back" value="/config/pending">
+        <button class="rounded-md bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1.5">{{ _("Discard") }}</button>
+      </form>
+    </div>
+  </div>
+  {% endfor %}
+</section>
+{% else %}
+<p class="text-sm text-slate-400">{{ _("Nothing is waiting for review.") }}</p>
+{% endif %}
+{% endblock %}

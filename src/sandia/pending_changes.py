@@ -97,6 +97,26 @@ def load(settings: Settings, token: str, user: User) -> PendingChange | None:
     return change
 
 
+def open_changes(settings: Settings, user: User) -> list[PendingChange]:
+    """This user's changes that were prepared but neither applied nor
+    discarded and could still be applied (the live config has not changed
+    since), newest first."""
+    directory = _pending_dir(settings)
+    if not directory.is_dir():
+        return []
+    shas: dict[str, str | None] = {}
+    found = []
+    for path in directory.glob("*.json"):
+        change = load(settings, path.stem, user)
+        if change is None:
+            continue
+        if change.target not in shas:
+            shas[change.target] = file_sha(target_for(settings, change.target).conf_path)
+        if shas[change.target] == change.base_sha:
+            found.append(change)
+    return sorted(found, key=lambda change: change.created, reverse=True)
+
+
 def discard(settings: Settings, token: str) -> None:
     if _TOKEN_RE.match(token):
         (_pending_dir(settings) / f"{token}.json").unlink(missing_ok=True)

@@ -170,9 +170,9 @@
 </form>
 {% endmacro %}
 {% macro lang_toggle(lang, next_path) %}
-<form method="post" action="/account/language" class="inline-flex rounded-lg border border-slate-700 bg-slate-900/80 p-0.5 text-xs font-medium backdrop-blur" aria-label="Language / Idioma">{{ csrf_input() }}
+<form method="post" action="/account/language" class="inline-flex rounded-lg border border-slate-700 bg-slate-900/80 p-0.5 text-xs font-medium backdrop-blur" aria-label="Language / Idioma / Langue">{{ csrf_input() }}
   <input type="hidden" name="next" value="{{ next_path }}">
-  {% for code, name in [('en', 'English'), ('es', 'Español')] %}
+  {% for code, name in [('en', 'English'), ('es', 'Español'), ('fr', 'Français')] %}
   <button type="submit" name="lang" value="{{ code }}" title="{{ name }}" aria-pressed="{{ 'true' if lang == code else 'false' }}"
     class="px-2 py-1 rounded-md transition-colors {% if lang == code %}bg-gradient-to-r from-pink-600/30 to-emerald-600/30 text-slate-100{% else %}text-slate-400 hover:text-slate-100{% endif %}">{{ code | upper }}</button>
   {% endfor %}
@@ -180,7 +180,7 @@
 {% endmacro %}
 {% macro nav_group(label, icon_name, group_paths, items, current_path) %}
 {% set active = current_path in group_paths %}
-<details class="group" {% if active %}open{% endif %}>
+<details class="group" data-nav-group="{{ icon_name }}" {% if active %}open data-active{% endif %}>
   <summary class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium cursor-pointer list-none transition-colors {% if active %}text-slate-100{% else %}text-slate-400 hover:bg-slate-800 hover:text-slate-100{% endif %}">
     {{ icon(icon_name) }}
     <span class="flex-1">{{ label }}</span>
@@ -219,7 +219,9 @@
         <input
           type="search"
           name="q"
+          id="nav-search"
           placeholder="{{ _('Search settings...') }}"
+          title="{{ _('Press / to search') }}"
           autocomplete="off"
           class="w-full rounded-lg bg-slate-800 border border-slate-700 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
           hx-get="/search/suggest"
@@ -241,22 +243,27 @@
           {{ label }}
         </a>
         {% endfor %}
+        {% if pending_reviews %}
+        <a href="/config/pending" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors text-amber-400 {% if request.url.path == '/config/pending' %}bg-slate-800{% else %}hover:bg-slate-800{% endif %}">
+          {{ icon('warning') }}
+          <span class="flex-1">{{ _("Pending review") }}</span>
+          <span class="rounded-full ring-1 ring-inset ring-amber-400 text-amber-400 text-xs px-2 py-0.5">{{ pending_reviews }}</span>
+        </a>
+        {% endif %}
         {{ nav_group(
           _('DHCP'), 'device-server',
-          ['/reservations', '/leases', '/interfaces'],
-          [('/reservations', _('Reservations')), ('/leases', _('Leases')), ('/interfaces', _('Interfaces'))],
+          ['/reservations', '/leases', '/interfaces', '/settings', '/config/raw'],
+          [('/reservations', _('Reservations')), ('/leases', _('Leases')), ('/interfaces', _('Interfaces'))]
+            + ([('/settings', _('Global Settings'))] if user.role in ('admin', 'operator') else [])
+            + [('/config/raw', _('Raw Config'))],
           request.url.path
         ) }}
         {{ nav_group(
           _('DNS'), 'globe',
-          ['/dns', '/dns/queries', '/dns/rules', '/dns/blocklists', '/dns/records', '/dns/settings', '/dns/integrations'],
-          [('/dns', _('Overview')), ('/dns/queries', _('Query Log')), ('/dns/rules', _('Rules')), ('/dns/blocklists', _('Blocklists')), ('/dns/records', _('Rewrites')), ('/dns/settings', _('Settings'))] + ([('/dns/integrations', _('Integrations'))] if user.role == 'admin' else []),
-          request.url.path
-        ) }}
-        {{ nav_group(
-          _('Advanced Settings'), 'settings',
-          ['/settings', '/config/raw', '/dns/raw', '/service', '/backups', '/settings/advanced', '/settings/ai'],
-          [('/config/raw', _('DHCP Raw Config'))] + ([('/dns/raw', _('DNS Raw Config'))] if dns_enabled else []) + [('/service', _('Service Status'))] + [('/backups', _('Backups')), ('/settings/advanced', _('Advanced options')), ('/settings', _('Advanced Certificates')), ('/settings/ai', _('AI Settings'))],
+          ['/dns', '/dns/queries', '/dns/rules', '/dns/blocklists', '/dns/records', '/dns/settings', '/dns/integrations', '/dns/raw'],
+          [('/dns', _('Overview')), ('/dns/queries', _('Query Log')), ('/dns/rules', _('Rules')), ('/dns/blocklists', _('Blocklists')), ('/dns/records', _('Rewrites')), ('/dns/settings', _('Settings'))]
+            + ([('/dns/integrations', _('Integrations'))] if user.role == 'admin' else [])
+            + ([('/dns/raw', _('Raw Config'))] if dns_enabled else []),
           request.url.path
         ) }}
         {{ nav_group(
@@ -265,21 +272,15 @@
           [('/diagnostics', _('Overview')), ('/diagnostics/events', _('Event Log')), ('/diagnostics/wall-of-shame', _('Wall of Shame'))],
           request.url.path
         ) }}
-        <a href="/about" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors {% if request.url.path == '/about' %}bg-gradient-to-r from-pink-600/20 to-emerald-600/20 text-slate-100 ring-1 ring-inset ring-emerald-500/30{% else %}text-slate-400 hover:bg-slate-800 hover:text-slate-100{% endif %}">
-          {{ icon('info') }}
-          {{ _('About') }}
-        </a>
-        {% if user.role == 'admin' %}
-        <div class="mt-2 pt-2 border-t border-slate-800"></div>
-        <a href="/users" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors {% if request.url.path == '/users' %}bg-gradient-to-r from-pink-600/20 to-emerald-600/20 text-slate-100 ring-1 ring-inset ring-emerald-500/30{% else %}text-slate-400 hover:bg-slate-800 hover:text-slate-100{% endif %}">
-          {{ icon('users') }} {{ _('Users') }}
-        </a>
-        {% endif %}
-        {% if user.role in ('admin', 'operator') %}
-        <a href="/audit" class="flex items-center gap-2.5 px-3 py-2 rounded-lg text-sm font-medium transition-colors {% if request.url.path == '/audit' %}bg-gradient-to-r from-pink-600/20 to-emerald-600/20 text-slate-100 ring-1 ring-inset ring-emerald-500/30{% else %}text-slate-400 hover:bg-slate-800 hover:text-slate-100{% endif %}">
-          {{ icon('audit') }} {{ _('Audit Log') }}
-        </a>
-        {% endif %}
+        {{ nav_group(
+          _('System'), 'settings',
+          ['/service', '/backups', '/settings/certificates', '/settings/advanced', '/settings/ai', '/users', '/audit', '/about'],
+          [('/service', _('Service Status')), ('/backups', _('Backups'))]
+            + ([('/settings/certificates', _('Certificates')), ('/settings/advanced', _('Advanced options')), ('/settings/ai', _('AI Settings')), ('/users', _('Users'))] if user.role == 'admin' else [])
+            + ([('/audit', _('Audit Log'))] if user.role in ('admin', 'operator') else [])
+            + [('/about', _('About'))],
+          request.url.path
+        ) }}
       </div>
       <div class="px-4 py-3 border-t border-slate-800 text-sm space-y-2">
         <div class="flex items-center gap-2">
@@ -296,6 +297,25 @@
         </form>
       </div>
     </nav>
+    <script>
+      // Groups the user opened stay open on the next page; the current page's group is always open.
+      (() => {
+        const key = "sandia-nav-open";
+        const groups = document.querySelectorAll("details[data-nav-group]");
+        const saved = new Set(JSON.parse(localStorage.getItem(key) || "[]"));
+        groups.forEach((g) => { if (saved.has(g.dataset.navGroup)) g.open = true; });
+        groups.forEach((g) => g.addEventListener("toggle", () => {
+          const open = [...groups].filter((x) => x.open && !x.hasAttribute("data-active")).map((x) => x.dataset.navGroup);
+          localStorage.setItem(key, JSON.stringify(open));
+        }));
+        document.addEventListener("keydown", (e) => {
+          const t = e.target;
+          if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
+          e.preventDefault();
+          document.getElementById("nav-search").focus();
+        });
+      })();
+    </script>
     <main class="flex-1 min-w-0 p-8">
       {# Its own row, so it never overlaps a page header's right-hand buttons. #}
       <div class="flex justify-end -mt-4 mb-2">{{ lang_toggle(lang, request.url.path) }}</div>
@@ -310,7 +330,7 @@
       </div>
       {% endfor %}
       {% set segment = request.url.path.split('/')[1] %}
-      {% if not dhcp_enabled and not (dns_enabled and segment in ('service', 'settings')) and (segment in ('', 'devices', 'subnets', 'reservations', 'leases', 'interfaces', 'config', 'service', 'diagnostics') or (segment == 'settings' and request.url.path not in ('/settings/ai', '/settings/advanced'))) %}
+      {% if not dhcp_enabled and not (dns_enabled and segment == 'service') and (segment in ('', 'devices', 'subnets', 'reservations', 'leases', 'interfaces', 'config', 'service', 'diagnostics') or (segment == 'settings' and request.url.path not in ('/settings/ai', '/settings/advanced', '/settings/certificates'))) %}
       <div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("The Kea DHCP server is not installed on this machine, so the DHCP pages are empty. Install it with: ./install.sh --with kea (see Install in the README), then reload this page.") }}</div>
       {% endif %}
       {% block content %}{% endblock %}

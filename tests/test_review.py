@@ -196,3 +196,27 @@ def test_ai_chat_gets_the_pending_change_and_bounds(app, client, monkeypatch):
 
     client.post("/ai/chat", json={"messages": [{"role": "user", "content": "hi"}], "review_token": "a" * 24})
     assert "no longer available" in captured["messages"][0]["content"]
+
+
+def test_unfinished_reviews_are_listed_and_counted_in_the_menu(operator_client, settings):
+    assert "Pending review" not in operator_client.get("/").text
+    location = _propose(operator_client)
+    token = location.rsplit("/", 1)[1]
+    assert '<a href="/config/pending"' in operator_client.get("/").text  # the menu points back to it
+    page = operator_client.get("/config/pending").text
+    assert f'href="{location}"' in page and "DHCP" in page
+
+    response = operator_client.post(f"/config/review/{token}/cancel", data={"back": "/config/pending"})
+    assert response.headers["location"] == "/config/pending"  # discarding from the list stays on the list
+    assert "Nothing is waiting for review." in operator_client.get("/config/pending").text
+
+
+def test_a_change_the_config_has_moved_past_is_not_listed(operator_client, settings):
+    _propose(operator_client)
+    settings.dhcpd_conf_path.write_text(settings.dhcpd_conf_path.read_text() + "\n# edited by hand\n")
+    assert "Nothing is waiting for review." in operator_client.get("/config/pending").text
+    assert '<a href="/config/pending"' not in operator_client.get("/").text
+
+
+def test_viewers_have_no_pending_list(viewer_client):
+    assert viewer_client.get("/config/pending").status_code == 403

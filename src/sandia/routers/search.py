@@ -24,6 +24,9 @@ def _entries(user: User, settings: Settings) -> list[tuple[str, str, str, str]]:
             (_("Leases"), "/leases", _("DHCP"), "addresses assigned"),
             (_("Interfaces"), "/interfaces", _("DHCP"), "network cards listen"),
         ]
+        if user.role in ("admin", "operator"):
+            pages.append((_("Global Settings"), "/settings", _("DHCP"), "general global lease time domain authoritative"))
+        pages.append((_("Raw Config"), "/config/raw", _("DHCP"), "edit file kea json"))
     if dns:
         pages += [
             (_("Overview"), "/dns", _("DNS"), "queries chart upstream speed answer time"),
@@ -35,28 +38,33 @@ def _entries(user: User, settings: Settings) -> list[tuple[str, str, str, str]]:
         ]
         if user.role == "admin":
             pages.append((_("Integrations"), "/dns/integrations", _("DNS"), "lease sync dhcp hostnames"))
-    adv = _("Advanced Settings")
-    pages.append((_("Advanced Certificates"), "/settings", adv, "general global dhcp authoritative"))
-    if dhcp:
-        pages.append((_("DHCP Raw Config"), "/config/raw", adv, "edit file kea json"))
-    if dns:
-        pages.append((_("DNS Raw Config"), "/dns/raw", adv, "edit file unbound"))
-    pages.append((_("Service Status"), "/service", adv, "restart enable disable boot kea unbound dhcp dns"))
+        pages.append((_("Raw Config"), "/dns/raw", _("DNS"), "edit file unbound"))
     pages += [
-        (_("Backups"), "/backups", adv, "restore rollback snapshots"),
-        (_("Advanced options"), "/settings/advanced", adv, "rollback banner backups kept log window sampling page size session timeout"),
-        (_("Certificates"), "/settings#certificates", adv, "let's encrypt letsencrypt https tls ssl certbot trusted renew dot doh"),
-        (_("AI Settings"), "/settings/ai", adv, "assistant model api key"),
         (_("Overview"), "/diagnostics", _("Diagnostics"), "troubleshoot checks"),
         (_("Event Log"), "/diagnostics/events", _("Diagnostics"), "dhcp events journal"),
         (_("Wall of Shame"), "/diagnostics/wall-of-shame", _("Diagnostics"), "offenders nak abandoned blocked failed"),
-        (_("About"), "/about", "", "version"),
-        (_("Change password"), "/account/password", "", "account"),
+    ]
+    system = _("System")
+    pages += [
+        (_("Service Status"), "/service", system, "restart enable disable boot kea unbound dhcp dns"),
+        (_("Backups"), "/backups", system, "restore rollback snapshots"),
     ]
     if user.role == "admin":
-        pages.append((_("Users"), "/users", "", "accounts roles admin operator viewer"))
+        pages += [
+            (_("Certificates"), "/settings/certificates", system, "let's encrypt letsencrypt https tls ssl certbot trusted renew dot doh"),
+            (_("Advanced options"), "/settings/advanced", system, "rollback banner backups kept log window sampling page size session timeout"),
+            (_("AI Settings"), "/settings/ai", system, "assistant model api key ollama"),
+            (_("Users"), "/users", system, "accounts roles admin operator viewer"),
+        ]
     if user.role in ("admin", "operator"):
-        pages.append((_("Audit Log"), "/audit", "", "history changes who"))
+        pages += [
+            (_("Audit Log"), "/audit", system, "history changes who"),
+            (_("Pending review"), "/config/pending", "", "unapplied staged changes"),
+        ]
+    pages += [
+        (_("About"), "/about", system, "version"),
+        (_("Change password"), "/account/password", "", "account"),
+    ]
     option = _("Option")
     if dhcp:
         pages += [

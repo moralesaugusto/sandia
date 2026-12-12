@@ -13,18 +13,18 @@ from ..db import get_session
 from ..dns import certs
 from ..i18n import _
 from ..models import User
-from ..rendering import set_flash
+from ..rendering import render, set_flash
 from ..security import require_role
 from .dns import _load as load_dns_config
 from .dns import _propose as propose_dns
 
 router = APIRouter()
 PAGE = "/settings/certificates"
-BACK = "/settings#certificates"  # the Certificates section of the General page
+BACK = PAGE
 
 
 def page_context(settings: Settings) -> dict:
-    """What the Certificates section of the General page shows."""
+    """What the Certificates page shows."""
     config = le.load(settings)
     gui_path = le.trusted_dir(settings) / "cert.pem" if le.has_trusted(settings) else settings.tls_dir / "cert.pem"
     dns_cert, _key = certs.cert_paths(settings)
@@ -48,9 +48,12 @@ def page_context(settings: Settings) -> dict:
 
 
 @router.get(PAGE)
-async def certificates_page(user: User = Depends(require_role("admin"))):
-    """The page moved into General; this keeps old links working."""
-    return RedirectResponse(BACK, status_code=303)
+async def certificates_page(
+    request: Request,
+    user: User = Depends(require_role("admin")),
+    settings: Settings = Depends(get_settings),
+):
+    return render(request, "settings/certificates.html", user=user, **page_context(settings))
 
 
 def _read_form(settings: Settings, form: dict) -> le.LeConfig:

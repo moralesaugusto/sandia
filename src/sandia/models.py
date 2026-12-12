@@ -16,7 +16,7 @@ class User(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     last_login: datetime | None = None
     theme: str = "dark"  # "dark" | "light"
-    language: str = "en"  # "en" | "es"
+    language: str = "en"  # "en" | "es" | "fr"
 
 
 class AuditLog(SQLModel, table=True):

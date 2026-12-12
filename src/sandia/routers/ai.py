@@ -139,7 +139,7 @@ async def ai_chat(
 ):
     ai = load_ai_settings(session)
     if not ai.configured:
-        return PlainTextResponse(_("The AI assistant is not configured. An admin can set it up under Advanced Settings > AI Settings."), status_code=409)
+        return PlainTextResponse(_("The AI assistant is not configured. An admin can set it up under System > AI Settings."), status_code=409)
 
     history = clean_history(body.messages)
     if not history:

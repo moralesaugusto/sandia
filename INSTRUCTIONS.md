@@ -96,10 +96,11 @@ see "Kea DHCPv4" below.
   sends a snapshot of the service status, the DHCP config, active leases and
   the last 150 DHCP log lines to that server, so point it only at an
   Ollama instance you trust with that data.
-- English/Spanish UI: the EN | ES switch in the top-right corner (also on
-  the login page). English is the default; the choice is saved on your
-  account. Acronyms, config keywords and the terms lease, subnet, pool,
-  host and gateway stay in English in the Spanish UI.
+- English, Spanish and French UI: the EN | ES | FR switch in the top-right
+  corner (also on the login page). English is the default; the choice is
+  saved on your account. Acronyms, config keywords and the terms lease,
+  subnet, pool, host and gateway stay in English in the Spanish UI; the
+  French UI uses the usual French terms (bail, sous-réseau).
 - Light/dark mode toggle (sidebar, and on the login page). Saved
   immediately in the browser session, and on the account once logged in,
   so it follows you to a new browser or device.
@@ -693,7 +694,7 @@ manual `openssl` step needed. The cert and key live at
   hand in normal operation: if either file is missing, the app treats the
   pair as absent and regenerates both together (so you never end up with a
   mismatched cert/key).
-- **Let's Encrypt (optional).** Advanced Settings > General has a Certificates section that can get a
+- **Let's Encrypt (optional).** System > Certificates can get a
   trusted certificate for the web interface, for Unbound's DNS-over-TLS and
   DNS-over-HTTPS, or both. It is off until you use it, and Sandia keeps its
   self-signed certificate if you never do. It needs `certbot`

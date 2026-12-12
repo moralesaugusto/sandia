@@ -1,8 +1,7 @@
 {% extends "base.html" %}
-{% block title %}{{ _("Global Settings") }} - Sandia{% endblock %}
+{% block title %}{{ _("DHCP Global Settings") }} - Sandia{% endblock %}
 {% block content %}
-{% if user.role == 'admin' %}{% include "settings/_certificates.html" %}{% endif %}
-<h1 class="text-xl font-semibold mb-6{% if user.role == 'admin' %} mt-12 pt-8 border-t border-slate-800 max-w-lg{% endif %}">{{ _("Global Settings") }}</h1>
+<h1 class="text-xl font-semibold mb-6">{{ _("DHCP Global Settings") }}</h1>
 <form method="post" action="/settings" class="bg-slate-900 border border-slate-800 rounded-lg p-6 space-y-4 max-w-lg">{{ csrf_input() }}
   <div class="grid grid-cols-2 gap-4">
     <div>

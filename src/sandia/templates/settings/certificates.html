@@ -1,5 +1,8 @@
+{% extends "base.html" %}
+{% block title %}{{ _("Certificates") }} - Sandia{% endblock %}
+{% block content %}
 {% macro cert_line(info) %}{% if info %}{{ info.subject }}{% if info.self_signed %} ({{ _("self-signed") }}){% endif %} &middot; {{ _("{n} days left", n=info.days_left) }}{% else %}-{% endif %}{% endmacro %}
-<h2 id="certificates" class="text-xl font-semibold mb-1 max-w-3xl flex items-center gap-2">{{ icon('key', 'w-5 h-5 text-slate-500') }} {{ _("Certificates") }}</h2>
+<h1 id="certificates" class="text-xl font-semibold mb-1 max-w-3xl flex items-center gap-2">{{ icon('key', 'w-5 h-5 text-slate-500') }} {{ _("Certificates") }}</h1>
 <p class="text-sm text-slate-500 mb-6 max-w-2xl">{{ _("Optional. Sandia works with its own self-signed certificate, and your browser shows a warning for it. A free Let's Encrypt certificate removes the warning for the web interface and lets DNS-over-TLS and DNS-over-HTTPS clients trust Unbound. Nothing here runs unless you set it up.") }}</p>
 
 <section class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800 mb-6 max-w-3xl">
@@ -84,3 +87,4 @@
 </div>
 <p class="text-xs text-slate-500 mt-2 max-w-3xl">{{ _("Turning it off removes the saved names and secrets and puts the web interface back on its own certificate. Unbound keeps its current certificate until you change it in DNS Settings.") }}</p>
 {% endif %}
+{% endblock %}
