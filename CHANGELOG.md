@@ -2,11 +2,6 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
-
-### Changed
-- The DNS overview's Health panel no longer re-validates the whole Unbound configuration on every view. With large blocklists that took seconds (3.4 s with ~209,000 blocked names); the result is now reused until a file Unbound reads changes, and re-checked at least every 30 minutes. Measurements are in `performance.md`.
-
 ## 1.6.3
 
 ### Added
@@ -18,6 +13,7 @@ All notable changes to this project are documented here.
 - The menu is grouped by what things are for: DHCP (Reservations, Leases, Interfaces, Global Settings, Raw Config), DNS (now with its Raw Config), Diagnostics, and System (Service Status, Backups, Certificates, Advanced options, AI Settings, Users, Audit Log, About). "Advanced Settings" is gone.
 - Certificates has its own page again (System > Certificates); the DHCP global settings page holds only DHCP settings.
 - Menu groups you open stay open on the next page, and `/` jumps to the sidebar search.
+- The DNS overview's Health panel no longer re-validates the whole Unbound configuration on every view. With large blocklists that took seconds (3.4 s with ~209,000 blocked names); the result is now reused until a file Unbound reads changes, and re-checked at least every 30 minutes. Measurements are in `performance.md`.
 - Version bumped to 1.6.3.
 
 ### Fixed
