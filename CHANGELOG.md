@@ -2,26 +2,22 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
-
-### Changed
-- The menu is grouped by what things are for: DHCP (Reservations, Leases, Interfaces, Global Settings, Raw Config), DNS (now with its Raw Config), Diagnostics, and System (Service Status, Backups, Certificates, Advanced options, AI Settings, Users, Audit Log, About). "Advanced Settings" is gone.
-- Certificates has its own page again (System > Certificates); the DHCP global settings page holds only DHCP settings.
-- Menu groups you open stay open on the next page, and `/` jumps to the sidebar search.
+## 1.6.3
 
 ### Added
 - Portuguese (Brazilian): the whole interface is available in Portuguese (EN | ES | FR | PT switch), and the AI assistant replies in Portuguese when it is selected.
 - French: the whole interface is available in French (EN | ES | FR switch), and the AI assistant replies in French when it is selected.
 - Pending review: changes you prepared but neither applied nor cancelled are listed, with a count in the menu, so they can be finished or discarded.
 
-## 1.6.3
+### Changed
+- The menu is grouped by what things are for: DHCP (Reservations, Leases, Interfaces, Global Settings, Raw Config), DNS (now with its Raw Config), Diagnostics, and System (Service Status, Backups, Certificates, Advanced options, AI Settings, Users, Audit Log, About). "Advanced Settings" is gone.
+- Certificates has its own page again (System > Certificates); the DHCP global settings page holds only DHCP settings.
+- Menu groups you open stay open on the next page, and `/` jumps to the sidebar search.
+- Version bumped to 1.6.3.
 
 ### Fixed
 - Kea serving nothing after a reboot until Apply was clicked: it started before its network interfaces were up and gave up opening sockets. Saving the configuration from Sandia now sets Kea's socket retry (30 tries, 5 seconds apart) unless the file already sets it, and `install.sh` adds it to an existing Kea config.
-- The "Kea DHCP server is not installed" notice no longer appears on Service Status and Advanced Certificates when Unbound is installed, since those pages are not only about DHCP.
-
-### Changed
-- Version bumped to 1.6.3.
+- The "Kea DHCP server is not installed" notice no longer appears on Service Status and Certificates when Unbound is installed, since those pages are not only about DHCP.
 
 ## 1.6.2
 
