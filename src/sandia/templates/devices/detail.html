@@ -90,7 +90,7 @@
     <tbody class="divide-y divide-slate-800">
       {% for record in device.history %}
       <tr>
-        <td class="py-1.5 pr-3 font-mono">{{ record.ip }}</td>
+        <td class="py-1.5 pr-3 font-mono"><a href="/leases/{{ record.ip | urlencode }}/history" class="hover:underline" title="{{ _("View address history") }}">{{ record.ip }}</a></td>
         <td class="py-1.5 pr-3 text-slate-400">{{ record.starts or _('unknown') }}</td>
         <td class="py-1.5 pr-3 text-slate-400">{{ record.ends or _('unknown') }}</td>
         <td class="py-1.5 pr-3">{{ record.binding_state or _('unknown') }}</td>

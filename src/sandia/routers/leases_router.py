@@ -1,8 +1,9 @@
 import ipaddress
 import shutil
+import time
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse
 from sqlmodel import Session
 
@@ -12,14 +13,17 @@ from ..config_store import load_live_config
 from ..csv_export import csv_response
 from ..db import get_session
 from ..dhcpd import Host, Parameter
-from ..dhcpd.backend import get_backend, load_current_leases
+from ..dhcpd.backend import get_backend, load_current_leases, load_lease_records
+from ..diagnostics import load_dhcp_events, log_source_label
 from ..i18n import N_, _
+from ..ip_history import build_ip_history
 from ..leases import Lease, parse_lease_timestamp
 from ..leases_cleanup import clean_leases_text
 from ..models import User
 from ..pending_changes import propose_config
 from ..rendering import render, set_flash
 from ..security import require_login, require_role
+from ..utilization import find_containing_subnet
 from ..vendors import lookup_vendor
 
 router = APIRouter()
@@ -200,6 +204,40 @@ async def lease_menu(
     if lease and lease.mac:
         reserved_host = next((h for h in config.all_hosts if h.mac == lease.mac), None)
     return render(request, "leases/_menu.html", user=user, lease=lease, reserved_host=reserved_host)
+
+
+@router.get("/leases/{ip}/history")
+async def ip_history(
+    ip: str,
+    request: Request,
+    at: str = "",
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    """Who held this address and when, from the lease records and DHCP log
+    the server still has."""
+    try:
+        ipaddress.IPv4Address(ip)
+    except ValueError:
+        raise HTTPException(status_code=404, detail="Not an IPv4 address") from None
+    try:
+        moment = datetime.fromisoformat(at) if at else None
+    except ValueError:
+        moment = None
+    events, log_unavailable = load_dhcp_events(settings)
+    history = build_ip_history(ip, load_lease_records(settings), events, datetime.now(), moment)
+    return render(
+        request,
+        "leases/history.html",
+        user=user,
+        history=history,
+        at=at if moment else "",
+        bad_at=bool(at) and moment is None,
+        subnet=find_containing_subnet(load_live_config(settings), ip),
+        log_unavailable=log_unavailable,
+        log_source=log_source_label(settings),
+        server_tz=time.strftime("%Z"),
+    )
 
 
 @router.post("/leases/{ip}/deny")

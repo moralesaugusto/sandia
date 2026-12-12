@@ -54,5 +54,6 @@
   {% endif %}
 {% endif %}
 
+<a href="/leases/{{ cell.ip | urlencode }}/history" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">{{ icon('audit', 'w-4 h-4') }} {{ _("View address history") }}</a>
 <button type="button" onclick="navigator.clipboard.writeText('{{ cell.ip }}')" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700">{{ icon('clipboard', 'w-4 h-4') }} {{ _("Copy IP address") }}</button>
 {% endif %}

@@ -28,6 +28,8 @@ def _template_classes() -> dict[str, str]:
         values = re.findall(r'class="([^"]*)"', text)
         values += re.findall(r"className\s*=\s*'([^']*)'", text)
         values += re.findall(r"classList\.(?:add|remove|toggle)\('([^']*)'", text)
+        # icon(name, "w-4 h-4 ..."), unless the string is joined with more (~ ...)
+        values += [m[1] for m in re.findall(r"icon\([^,()]+,\s*(['\"])([^'\"]*)\1\s*\)", text)]
         for value in values:
             # A class written next to a template expression is built at render time.
             value = re.sub(r"\{\{.*?\}\}|\{%.*?%\}", "\0", value)

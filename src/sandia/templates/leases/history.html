@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% block title %}{{ history.ip }} {{ _("history") }} - Sandia{% endblock %}
+{% block content %}
+{% set fmt = '%Y-%m-%d %H:%M:%S' %}
+{% macro mac_link(mac) %}{% if mac %}<a href="/devices/{{ mac | urlencode }}" class="font-mono text-emerald-400 hover:underline">{{ mac }}</a>{% else %}<span class="text-slate-500">{{ _("unknown") }}</span>{% endif %}{% endmacro %}
+<div class="mb-6">
+  <a href="/leases" class="text-sm text-slate-500 hover:text-slate-100">{{ _("← Leases") }}</a>
+  <h1 class="text-xl font-semibold flex items-center gap-2 mt-1">{{ icon('audit', 'w-5 h-5 text-emerald-400') }} {{ _("Address history") }} <span class="font-mono">{{ history.ip }}</span></h1>
+  <div class="text-sm text-slate-500 mt-1">
+    {% if subnet %}{{ _("Subnet") }} <a href="/subnets/{{ subnet.key }}/map" class="text-emerald-400 hover:underline">{{ subnet.network }}/{{ subnet.netmask }}</a>{% else %}{{ _("Not inside a configured subnet") }}{% endif %}
+  </div>
+</div>
+
+<form method="get" class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-4">
+  <div class="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-3">{{ _("Who had this address at a given time?") }}</div>
+  <div class="flex flex-wrap items-center gap-2">
+    <input type="datetime-local" name="at" value="{{ at }}" step="1" required class="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1.5 text-sm">
+    <button type="submit" class="rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white px-3 py-1.5 text-sm">{{ _("Look up") }}</button>
+    <span class="text-xs text-slate-500">{{ _("Server time ({tz})", tz=server_tz) }}</span>
+  </div>
+  {% if bad_at %}
+  <div class="mt-3 text-sm text-red-400">{{ _("That is not a valid date and time.") }}</div>
+  {% elif history.at %}
+  <div id="at-answer" class="mt-3 text-sm space-y-1">
+    {% if history.at_holdings %}
+      {% for h in history.at_holdings %}
+      <div class="flex flex-wrap items-center gap-1.5">{{ icon('check', 'w-4 h-4 text-emerald-400 shrink-0') }} {{ _("Held by") }} {{ mac_link(h.mac) }}{% if h.hostname %} ({{ h.hostname }}){% endif %}, {{ _("lease from {start} to {end}", start=h.start.strftime(fmt), end=h.end.strftime(fmt)) }}</div>
+      {% endfor %}
+    {% elif history.oldest_record and history.at < history.oldest_record %}
+      <div class="text-amber-400">{{ _("No lease record covers that time: the oldest record the server still keeps for this address starts at {when}.", when=history.oldest_record.strftime(fmt)) }}</div>
+    {% else %}
+      <div class="text-amber-400">{{ _("No lease record covers that time.") }}</div>
+    {% endif %}
+    {% if history.at_event %}
+      <div class="text-slate-400">{{ _("Last lease granted for this address before then, in the DHCP log:") }} {{ history.at_event.time.strftime(fmt) }}, {{ mac_link(history.at_event.mac) }}</div>
+    {% endif %}
+  </div>
+  {% endif %}
+</form>
+
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-4">
+  <div class="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">{{ _("Lease records") }}</div>
+  <div class="text-xs text-slate-500 mb-3">{{ _("What the DHCP server's lease file still holds; it is compacted over time, so older leases of this address may be gone.") }}</div>
+  {% if history.holdings %}
+  <div class="overflow-x-auto">
+  <table class="w-full text-sm">
+    <thead class="text-xs uppercase text-slate-500">
+      <tr><th class="text-left py-1.5 pr-3">MAC</th><th class="text-left py-1.5 pr-3">{{ _("Hostname") }}</th><th class="text-left py-1.5 pr-3">{{ _("Start") }}</th><th class="text-left py-1.5 pr-3">{{ _("End") }}</th><th class="text-left py-1.5 pr-3">{{ _("State") }}</th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800">
+      {% for h in history.holdings %}
+      <tr>
+        <td class="py-1.5 pr-3">{{ mac_link(h.mac) }}</td>
+        <td class="py-1.5 pr-3">{{ h.hostname or '' }}</td>
+        <td class="py-1.5 pr-3 text-slate-400">{{ h.start.strftime(fmt) if h.start else _('unknown') }}</td>
+        <td class="py-1.5 pr-3 text-slate-400">{{ h.end.strftime(fmt) if h.end else _('unknown') }}</td>
+        <td class="py-1.5 pr-3">{{ h.state or _('unknown') }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% else %}
+  <div class="text-sm text-slate-500">{{ _("No lease records for this address.") }}</div>
+  {% endif %}
+</div>
+
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-5 mb-4">
+  <div class="text-xs font-semibold uppercase tracking-wide text-slate-500 mb-1">{{ _("DHCP log") }}</div>
+  {% if log_unavailable %}
+  <div class="text-sm text-amber-400">{{ log_unavailable }}</div>
+  {% else %}
+  <div class="text-xs text-slate-500 mb-3">{{ _("Events for this address in {source}", source=log_source) }}{% if history.oldest_event %}, {{ _("reaching back to {when}", when=history.oldest_event.strftime(fmt)) }}{% endif %}.</div>
+  {% if history.events %}
+  <div class="overflow-x-auto">
+  <table class="w-full text-sm">
+    <thead class="text-xs uppercase text-slate-500">
+      <tr><th class="text-left py-1.5 pr-3">{{ _("Time") }}</th><th class="text-left py-1.5 pr-3">{{ _("Event") }}</th><th class="text-left py-1.5 pr-3">MAC</th></tr>
+    </thead>
+    <tbody class="divide-y divide-slate-800">
+      {% for e in history.events[:200] %}
+      <tr>
+        <td class="py-1.5 pr-3 text-slate-400">{{ e.time.strftime(fmt) if e.time else _('unknown') }}</td>
+        <td class="py-1.5 pr-3 font-mono">{{ e.kind }}</td>
+        <td class="py-1.5 pr-3">{{ mac_link(e.mac) }}</td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+  {% if history.events | length > 200 %}<div class="text-xs text-slate-500 mt-2">{{ _("Showing the newest 200 of {n} events.", n=history.events | length) }}</div>{% endif %}
+  {% else %}
+  <div class="text-sm text-slate-500">{{ _("No events for this address in the log.") }}</div>
+  {% endif %}
+  {% endif %}
+</div>
+{% endblock %}

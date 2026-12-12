@@ -15,6 +15,7 @@
     <button type="submit" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700 text-red-400">{{ icon('block', 'w-4 h-4') }} {{ _("Deny this client") }}</button>
   </form>
 {% endif %}
+<a href="/leases/{{ lease.ip | urlencode }}/history" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">{{ icon('audit', 'w-4 h-4') }} {{ _("View address history") }}</a>
 <button type="button" onclick="navigator.clipboard.writeText('{{ lease.mac or '' }}')" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700">{{ icon('clipboard', 'w-4 h-4') }} {{ _("Copy MAC address") }}</button>
 {% else %}
 <div class="px-3 py-2 text-slate-500">{{ _("Lease not found") }}</div>
