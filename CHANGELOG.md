@@ -15,6 +15,7 @@ All notable changes to this project are documented here.
 - Menu groups you open stay open on the next page, and `/` jumps to the sidebar search.
 - The DNS overview's Health panel no longer re-validates the whole Unbound configuration on every view. With large blocklists that took seconds (3.4 s with ~209,000 blocked names); the result is now reused until a file Unbound reads changes, and re-checked at least every 30 minutes. Measurements are in `performance.md`.
 - The dashboard, DNS overview, query log and Wall of Shame share one read of Unbound's query log for 15 seconds and read it in the background, so moving between them is fast and they no longer hold up other pages. With ~25,000 queries in the log each of these pages took about 1.5 s. Measurements are in `performance.md`.
+- Pages appear faster: the Tailwind CSS is built once (`scripts/build-css.sh`) and served by Sandia instead of being generated in the browser on every page, and htmx is served by Sandia too. The browser no longer needs internet access; only the Inter font still comes from Google Fonts.
 - Version bumped to 1.6.3.
 
 ### Fixed

@@ -216,7 +216,7 @@ Say which branch and commit you ran (`git -C /opt/sandia log -1 --oneline`), wha
   `install.sh` also stops with a message if another process already holds port 7001.
   Re-run it after moving the checkout. To pass `SANDIA_*`
   settings, use `systemctl edit sandia` and add `Environment=` lines.
-- The browser needs internet: pages load Tailwind, htmx and the Inter font from CDNs.
+- The browser does not need internet; only the Inter font comes from Google Fonts, and the system font is used without it.
 - The generated admin password is in `/var/lib/sandia/initial-admin-password`
   (it is also printed at first start, but not visible once output is redirected).
 
@@ -720,6 +720,9 @@ manual `openssl` step needed. The cert and key live at
 uv run pytest
 uv run ruff check .
 ```
+
+After adding Tailwind classes to a template, rebuild `src/sandia/static/app.css` with
+`./scripts/build-css.sh` (it fetches the pinned standalone Tailwind CLI on first use).
 
 470+ tests cover the Kea backend (config projection and comment-preserving
 write-back, lease CSV and log parsing, control socket, journal, every

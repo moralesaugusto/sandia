@@ -163,7 +163,7 @@ git clone https://github.com/moralesaugusto/sandia.git /opt/sandia
 /opt/sandia/install.sh        # asks before installing the systemd service; --service / --no-service skip the question
 ```
 
-Kea (DHCP) and Unbound (DNS) are both optional: pass `--with kea`, `--with unbound` or `--with both` (it asks otherwise), and run the script again later to add the other one. It prints the URL and the generated admin password when it finishes. Assumes Debian 13, root, and internet access during install; the browser also needs internet, because the UI loads Tailwind, htmx and a font from CDNs. Other systems and containers: see [Prerequisites](INSTRUCTIONS.md#prerequisites).
+Kea (DHCP) and Unbound (DNS) are both optional: pass `--with kea`, `--with unbound` or `--with both` (it asks otherwise), and run the script again later to add the other one. It prints the URL and the generated admin password when it finishes. Assumes Debian 13, root, and internet access during install. The browser does not need internet: Sandia serves its own styles and scripts, and only the Inter font comes from Google Fonts (without it, the system font is used). Other systems and containers: see [Prerequisites](INSTRUCTIONS.md#prerequisites).
 
 Unbound is installed from Debian's own package, which listens on localhost only. The first DNS change you save in Sandia writes its own settings, and by default those listen on all interfaces and allow all clients, so restrict them in DNS > Settings if the machine can be reached from networks you do not trust (an open resolver can be abused for amplification attacks). If `systemd-resolved` is running, it holds `127.0.0.53:53` and stops Unbound from listening on every address. The installer prints a note but does not stop it, since that changes how this machine resolves names. To let Unbound listen on port 53 of all addresses, run `systemctl disable --now systemd-resolved` yourself first.
 
@@ -202,7 +202,7 @@ Requirements:
 - **Memory:** 1 GB is enough for a home network with one or two large lists. 2 GB leaves room for more lists or a busy query log. With Kea only, 256 MB is plenty (Sandia and Kea together used about 130 MB).
 - **CPU:** 1 core works; 2 cores are comfortable. Set the thread count in the advanced options to roughly the number of cores on a busy resolver. CPU use has not been measured.
 - **Disk:** about 85 MB for Sandia and its Python environment, about 12 MB for the zone file of a 200,000-name blocklist (measured), and the system journal, which grows with query logging (8 MB on the test machine, with little traffic). Turn off "Log every query and answer" to stop that.
-- **Network:** internet access during install and for blocklist downloads. The browser also needs internet for the UI's fonts and scripts.
+- **Network:** internet access during install and for blocklist downloads.
 - **Query log size:** Sandia reads at most the last 60,000 lines of the journal, so memory use stays bounded on a busy network. Heavy logs have not been tested.
 
 ## Try it without installing
@@ -226,9 +226,10 @@ Setup, configuration (paths, port, HTTPS, log location), and porting to another 
 
 ## How it's built
 
-FastAPI and Jinja2 on the server, htmx and a little vanilla JavaScript in the browser, Tailwind for styling, SQLite for users and the audit log. There is no SPA framework and no frontend build step.
+FastAPI and Jinja2 on the server, htmx and a little vanilla JavaScript in the browser, Tailwind for styling, SQLite for users and the audit log. There is no SPA framework. The Tailwind CSS is built ahead of time into `src/sandia/static/app.css`; after adding Tailwind classes to a template, rebuild it (the script downloads the pinned standalone Tailwind CLI, no Node.js needed; a test fails if you forget):
 
 ```bash
+./scripts/build-css.sh
 uv run pytest
 uv run ruff check .
 ```

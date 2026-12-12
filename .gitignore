@@ -20,3 +20,6 @@ docs/*
 
 # Code project instructions (local only)
 CLAUDE.md
+
+# Tailwind CLI downloaded by scripts/build-css.sh
+.tailwind/

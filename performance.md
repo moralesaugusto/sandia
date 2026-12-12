@@ -73,9 +73,12 @@ this traffic level.
    `unbound-checkconf` is kept until a file it reads changes (Unbound's config
    tree, the blocklist zones, the checker binary) and is re-run at least every
    30 minutes. The first view after a change still runs it.
-2. **Build the Tailwind CSS once** with the standalone Tailwind CLI into a
-   static file: saves 40-190 ms on every page, removes the console warning and
-   lets Sandia work without internet.
+2. **Build the Tailwind CSS once.** Done: `scripts/build-css.sh` builds
+   `src/sandia/static/app.css` (32 KB) with the pinned standalone Tailwind CLI
+   3.4.17, the version the CDN served; htmx 2.0.4 is served from `static/` too.
+   Computed styles matched the CDN version on all 33 pages checked (desktop and
+   phone widths). Browser time after the HTML in dummy mode went from 137-333 ms
+   to 27-51 ms.
 3. **Stop re-reading the Unbound journal on every request.** Done: the four
    pages share one read of the log for 15 seconds (concurrent requests wait for
    that one read), and they read and parse it in a worker thread with
