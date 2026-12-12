@@ -16,6 +16,7 @@ file with Unbound's own `[1796961880] unbound[867:0] reply: ...` prefix.
 from __future__ import annotations
 
 import re
+import threading
 import time
 from collections import Counter
 from dataclasses import dataclass
@@ -150,12 +151,26 @@ def clear_log(settings: Settings) -> None:
     cleared_file(settings).write_text(str(int(time.time()) + 1))
 
 
+# Reading and parsing the journal takes ~1.5 s with ~25,000 queries in it, and
+# the dashboard, DNS overview, query log and Wall of Shame all need it. One read
+# is shared for this long; callers must not modify the returned queries.
+REUSE_SECONDS = 15
+_reuse_lock = threading.Lock()
+_reused: tuple[tuple, float, list[DnsQuery], str | None] | None = None
+
+
 def load_dns_queries(
     settings: Settings, since: float | None = None, until: float | None = None
 ) -> tuple[list[DnsQuery], str | None]:
     """(queries oldest first, reason the log is unavailable or None). since and
-    until (epoch seconds) narrow it, and the journal is asked for only that part."""
-    queries, unavailable = _read_queries(settings, since, until)
+    until (epoch seconds) narrow it. Slow: request handlers run it with
+    asyncio.to_thread so other requests are not held up."""
+    if until is None:
+        # The newest lines filtered by since are the same lines journalctl
+        # returns for --since, so the shared read serves every open window.
+        queries, unavailable = _reused_queries(settings)
+    else:
+        queries, unavailable = _read_queries(settings, since, until)
     oldest = time.time() - retention.get(settings) * 86400
     if since is not None:
         oldest = max(oldest, since)
@@ -164,6 +179,25 @@ def load_dns_queries(
     except (OSError, ValueError):
         pass
     return [q for q in queries if q.epoch >= oldest and (until is None or q.epoch <= until)], unavailable
+
+
+def _reused_queries(settings: Settings) -> tuple[list[DnsQuery], str | None]:
+    global _reused
+    path = settings.dns_log_path
+    window = advanced.get(settings)
+    key: tuple = (str(path), settings.unbound_service_name, window.dns_log_lines)
+    if path != JOURNAL or settings.dummy_data:
+        try:
+            stat = path.stat()
+            key += (stat.st_mtime_ns, stat.st_size)  # a log file is re-read as soon as it changes
+        except OSError:
+            pass
+    with _reuse_lock:  # concurrent requests wait for one read instead of each reading
+        if _reused and _reused[0] == key and time.monotonic() - _reused[1] < REUSE_SECONDS:
+            return _reused[2], _reused[3]
+        queries, unavailable = _read_queries(settings, None, None)
+        _reused = (key, time.monotonic(), queries, unavailable)
+        return queries, unavailable
 
 
 def _read_queries(settings: Settings, since: float | None, until: float | None) -> tuple[list[DnsQuery], str | None]:

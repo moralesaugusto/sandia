@@ -24,8 +24,29 @@ A Leases request made while `/dns/health` or three query-log loads were
 running still answered in 16-19 ms: slow requests did not hold up others at
 this traffic level.
 
-`chocolate` (192.168.1.3): the login page answers in 9-17 ms. The other pages
-were not measured (no login was available).
+## chocolate (192.168.1.3, production, 24,604 queries in the log window)
+
+| Page | Server | Browser after the HTML | Ready |
+|---|---|---|---|
+| Leases | 7 ms | 153 ms | 165 ms |
+| About | 17 ms | 153 ms | 174 ms |
+| Service Status | 54 ms | 131 ms | 188 ms |
+| Devices | 37 ms | 193 ms | 233 ms |
+| Dashboard | 1558 ms | 156 ms | 1719 ms |
+| Wall of Shame | 1534 ms | 227 ms | 1766 ms |
+| Query log | 1519 ms | 375 ms | 1900 ms |
+| DNS overview | 1669 ms | 266 ms | 1939 ms |
+
+- The four pages that read the Unbound journal take about 1.5 s on the server;
+  the query log takes 0.73 s for the last hour and 1.47 s for 24 hours, so the
+  time grows with the log window.
+- `/dns/health` answered in 40 ms (its config check is fast here or was reused).
+- The DHCP Event Log reads the Kea journal (429 KB page) in 45-56 ms.
+- Without Tailwind the browser time drops from about 153 to 66 ms.
+- A slow page holds up everyone: Leases (normally 15 ms) took 0.67-1.29 s while
+  query-log pages were loading. The journal is read and parsed synchronously
+  inside async request handlers, which blocks the server's event loop. The dev
+  box did not show this because its log is small.
 
 ## Causes
 
@@ -55,7 +76,13 @@ were not measured (no login was available).
 2. **Build the Tailwind CSS once** with the standalone Tailwind CLI into a
    static file: saves 40-190 ms on every page, removes the console warning and
    lets Sandia work without internet.
-3. **Reuse parsed logs for 10-30 seconds**, or read only new lines with
-   `journalctl --cursor`, if a busy resolver makes the journal pages slow.
+3. **Stop re-reading the Unbound journal on every request.** Done: the four
+   pages share one read of the log for 15 seconds (concurrent requests wait for
+   that one read), and they read and parse it in a worker thread with
+   `asyncio.to_thread`. A closed range in the past is still asked of the
+   journal directly. Measured in dummy mode with a 60,000-line log: repeat
+   views went from 0.92-0.94 s to 0.04-0.10 s, and a Leases request made during
+   a fresh read waited 0.24 s instead of 0.76 s (parsing is Python code, so the
+   worker thread still shares the interpreter with the server).
 4. **Swap only the page content on menu clicks** (htmx `hx-boost`) to save the
    remaining 60-80 ms; riskier for the inline scripts and context menus.

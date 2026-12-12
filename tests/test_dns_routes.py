@@ -1021,3 +1021,27 @@ def test_dns_overview_panels_carry_icons(dns_settings, viewer_client):
     assert len(headings) >= 5  # speed, top lists, resolve a name and the others
     assert all(h.lstrip().startswith("<svg") for h in headings)  # the icon comes before the title
     assert re.search(r"<svg.*?</svg>\s*Health", viewer_client.get("/dns/health").text, re.DOTALL)
+
+
+def test_the_journal_is_read_once_for_every_page_within_a_few_seconds(dns_settings, viewer_client, monkeypatch):
+    from sandia.config import JOURNAL
+    from sandia.dns import querylog
+
+    reads = []
+
+    def fake_journal(settings, unit, lines, max_bytes, since=None, until=None):
+        reads.append((since, until))
+        return (FIXTURES / "sample_unbound.log").read_text(), None
+
+    monkeypatch.setattr(querylog, "read_journal", fake_journal)
+    monkeypatch.setattr(querylog, "_reused", None)
+    dns_settings.dummy_data = False
+    dns_settings.dns_log_path = JOURNAL
+    for page in ("/dns", "/dns/queries", "/dns/queries?last=1h", "/diagnostics/wall-of-shame"):
+        assert viewer_client.get(page).status_code == 200
+    assert reads == [(None, None)]  # one shared read, whatever window each page shows
+    viewer_client.get("/dns/queries?since=2026-12-01T00:00&until=2026-12-02T00:00")
+    assert len(reads) == 2 and reads[-1][1] is not None  # a closed range in the past is asked of the journal itself
+    monkeypatch.setattr(querylog, "REUSE_SECONDS", 0)
+    viewer_client.get("/dns")
+    assert len(reads) == 3  # and the log is read again once the shared read is old

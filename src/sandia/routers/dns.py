@@ -1,3 +1,4 @@
+import asyncio
 import ipaddress
 import re
 import time
@@ -178,7 +179,7 @@ async def overview(
         summary = summarize(await read_stats(settings))
     except UnboundControlError as exc:
         stats_error = str(exc)
-    queries, log_unavailable = load_dns_queries(settings)
+    queries, log_unavailable = await asyncio.to_thread(load_dns_queries, settings)
     blocked = [q for q in queries if q.blocked_by]
     try:
         config = _load(settings)
@@ -303,7 +304,7 @@ async def query_log(
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
-    context = _query_context(request, settings, q, qtype, state, client, vendor, last, since, until, page, per)
+    context = await asyncio.to_thread(_query_context, request, settings, q, qtype, state, client, vendor, last, since, until, page, per)
     return render(
         request,
         "dns/queries.html",
@@ -340,7 +341,7 @@ async def query_table(
         request,
         "dns/_queries_table.html",
         user=user,
-        **_query_context(request, settings, q, qtype, state, client, vendor, last, since, until, page, per),
+        **await asyncio.to_thread(_query_context, request, settings, q, qtype, state, client, vendor, last, since, until, page, per),
     )
 
 
@@ -352,7 +353,7 @@ async def client_activity(
     settings: Settings = Depends(get_settings),
 ):
     """The DNS activity box on a device page: what this address asked for."""
-    queries, unavailable = load_dns_queries(settings)
+    queries, unavailable = await asyncio.to_thread(load_dns_queries, settings)
     mine = filter_queries(queries, ip)
     mine = [q for q in mine if q.client == ip]
     return render(

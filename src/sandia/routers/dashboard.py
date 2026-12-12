@@ -1,3 +1,4 @@
+import asyncio
 import time
 
 from fastapi import APIRouter, Depends, Request
@@ -88,7 +89,7 @@ async def _dns_summary(settings: Settings) -> dict:
         info["summary"] = summarize(await read_stats(settings))
     except UnboundControlError as exc:
         info["error"] = str(exc)
-    queries, _unavailable = load_dns_queries(settings)
+    queries, _unavailable = await asyncio.to_thread(load_dns_queries, settings)
     hour = time.time() - 3600
     recent = [q for q in queries if q.epoch >= hour]
     info["hour_queries"] = len(recent)

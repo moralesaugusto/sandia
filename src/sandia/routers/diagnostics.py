@@ -1,3 +1,4 @@
+import asyncio
 import time
 from datetime import datetime
 
@@ -91,7 +92,7 @@ async def wall_of_shame_page(
     naks = [] if log_unavailable else top_nak_devices(events, devices, now, window)
     ip_changes = top_ip_changers(lease_history, devices, now, window)
     abandoned = top_abandoned(lease_history, devices, config, now, window)
-    dns = _dns_shame(settings, window) if settings.dns_enabled else None
+    dns = await asyncio.to_thread(_dns_shame, settings, window) if settings.dns_enabled else None
 
     return render(
         request,

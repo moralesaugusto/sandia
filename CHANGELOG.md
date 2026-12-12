@@ -14,6 +14,7 @@ All notable changes to this project are documented here.
 - Certificates has its own page again (System > Certificates); the DHCP global settings page holds only DHCP settings.
 - Menu groups you open stay open on the next page, and `/` jumps to the sidebar search.
 - The DNS overview's Health panel no longer re-validates the whole Unbound configuration on every view. With large blocklists that took seconds (3.4 s with ~209,000 blocked names); the result is now reused until a file Unbound reads changes, and re-checked at least every 30 minutes. Measurements are in `performance.md`.
+- The dashboard, DNS overview, query log and Wall of Shame share one read of Unbound's query log for 15 seconds and read it in the background, so moving between them is fast and they no longer hold up other pages. With ~25,000 queries in the log each of these pages took about 1.5 s. Measurements are in `performance.md`.
 - Version bumped to 1.6.3.
 
 ### Fixed
