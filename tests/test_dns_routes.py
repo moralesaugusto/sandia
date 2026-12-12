@@ -244,6 +244,26 @@ def test_health_reports_only_what_it_observed(dns_settings, viewer_client):
     assert "Open resolver" not in page and "Certificate" not in page
 
 
+def test_health_reuses_the_config_check_until_a_file_changes(dns_settings, viewer_client, commands, monkeypatch, tmp_path):
+    from sandia.dns import health
+
+    dns_settings.unbound_rpz_dir = tmp_path / "rpz"
+
+    def checks():
+        return sum(1 for args in commands if args[0] == "unbound-checkconf")
+
+    viewer_client.get("/dns/health")
+    viewer_client.get("/dns/health")
+    assert checks() == 1  # nothing changed: the slow check is not repeated
+    dns_settings.unbound_rpz_dir.mkdir()
+    (dns_settings.unbound_rpz_dir / "sandia-list-ads.rpz").write_text("ads.example CNAME .\n")
+    assert "no errors" in viewer_client.get("/dns/health").text
+    assert checks() == 2  # a blocklist changed
+    monkeypatch.setattr(health, "CHECK_REUSE_SECONDS", 0)
+    viewer_client.get("/dns/health")
+    assert checks() == 3  # and it is re-run after the time limit regardless
+
+
 def test_health_flags_an_open_resolver_and_a_missing_certificate(dns_settings, viewer_client):
     config = DnsConfig(access=[("0.0.0.0/0", "allow")], log_queries=False, dot=True, tls_cert="/nonexistent/c.pem", tls_key="/nonexistent/k.pem")
     dns_settings.unbound_conf_path.write_text(render_dns_config(config))

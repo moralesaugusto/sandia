@@ -2,6 +2,11 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Changed
+- The DNS overview's Health panel no longer re-validates the whole Unbound configuration on every view. With large blocklists that took seconds (3.4 s with ~209,000 blocked names); the result is now reused until a file Unbound reads changes, and re-checked at least every 30 minutes. Measurements are in `performance.md`.
+
 ## 1.6.3
 
 ### Added

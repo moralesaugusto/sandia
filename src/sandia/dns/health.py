@@ -5,11 +5,13 @@ observed; nothing is inferred beyond that."""
 
 from __future__ import annotations
 
+import shutil
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 from ..config import Settings
-from ..dhcpd.apply import check_live_config, service_status
+from ..dhcpd.apply import CommandResult, check_live_config, service_status
 from ..i18n import _
 from .certs import read_cert
 from .config_file import parse_dns_config
@@ -18,6 +20,13 @@ from .stats import read_stats, summarize
 from .target import dns_target
 
 MIN_QUERIES_FOR_RATIOS = 50
+# unbound-checkconf parses every blocklist; with ~200,000 blocked names it
+# takes seconds. Its verdict only changes when a file it reads changes, so
+# it is reused until one does, and re-run at least this often regardless.
+CHECK_REUSE_SECONDS = 30 * 60
+
+# config path -> (fingerprint, when checked, result)
+_checks: dict[str, tuple[tuple, float, CommandResult]] = {}
 
 
 @dataclass
@@ -25,6 +34,36 @@ class Finding:
     status: str  # "ok" | "warning" | "critical"
     title: str
     detail: str
+
+
+def _fingerprint(settings: Settings) -> tuple:
+    """Path, modification time and size of every file that can change what
+    unbound-checkconf says: Unbound's config tree (includes, certificates),
+    the blocklist zones and the checker itself."""
+    roots = {Path("/etc/unbound"), settings.unbound_conf_path.parent, settings.unbound_tls_dir, settings.unbound_rpz_dir}
+    checker = shutil.which("unbound-checkconf")
+    files = {Path(checker)} if checker else set()
+    for root in roots:
+        files.update(path for path in root.rglob("*") if path.is_file())
+    entries = []
+    for path in sorted(files):
+        try:
+            stat = path.stat()
+        except OSError:
+            continue
+        entries.append((str(path), stat.st_mtime_ns, stat.st_size))
+    return tuple(entries)
+
+
+async def _checked_config(settings: Settings) -> CommandResult:
+    key = str(settings.unbound_conf_path)
+    fingerprint = _fingerprint(settings)
+    cached = _checks.get(key)
+    if cached and cached[0] == fingerprint and time.time() - cached[1] < CHECK_REUSE_SECONDS:
+        return cached[2]
+    result = await check_live_config(settings, dns_target(settings))
+    _checks[key] = (fingerprint, time.time(), result)
+    return result
 
 
 async def check_dns(settings: Settings) -> list[Finding]:
@@ -36,7 +75,7 @@ async def check_dns(settings: Settings) -> list[Finding]:
         Finding("ok" if state == "active" else "critical", _("Service"), _("{service} is {state}", service=settings.unbound_service_name, state=state))
     )
 
-    checked = await check_live_config(settings, target)
+    checked = await _checked_config(settings)
     output = (checked.stderr or checked.stdout).strip()
     findings.append(
         Finding(
