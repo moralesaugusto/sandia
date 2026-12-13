@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 CONF = """
 subnet 192.168.7.0 netmask 255.255.255.0 {
@@ -16,6 +16,7 @@ def _now():
 
 
 def _lease_block(ip: str, mac: str, state: str, starts) -> str:
+    starts = starts.astimezone(UTC)  # lease files store UTC
     return f"lease {ip} {{\n  starts {starts.isoweekday() % 7} {starts.strftime('%Y/%m/%d %H:%M:%S')};\n  binding state {state};\n  hardware ethernet {mac};\n}}\n"
 
 

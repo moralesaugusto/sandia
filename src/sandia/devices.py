@@ -22,7 +22,7 @@ from .diagnostics import normalize_mac
 from .diagnostics.dhcp_log import DhcpEvent
 from .i18n import N_, _
 from .ip_map import denied_macs
-from .leases import Lease, parse_lease_timestamp
+from .leases import Lease, lease_time_local
 from .utilization import find_containing_subnet
 from .vendors import lookup_vendor
 
@@ -125,7 +125,7 @@ def _format_delta(delta: timedelta) -> str:
 
 
 def _lease_status_detail(lease: Lease, now: datetime) -> str:
-    ends = parse_lease_timestamp(lease.ends)
+    ends = lease_time_local(lease.ends)
     if ends is None:
         return _("Active - lease state active")
     if ends > now:
@@ -177,7 +177,7 @@ def _pick_current_lease(candidates: list[Lease]) -> Lease | None:
     active = [lease for lease in candidates if lease.is_active]
     if active:
         return active[0]
-    return max(candidates, key=lambda lease: parse_lease_timestamp(lease.starts) or datetime.min)
+    return max(candidates, key=lambda lease: lease_time_local(lease.starts) or datetime.min)
 
 
 def build_devices(
@@ -217,11 +217,11 @@ def build_devices(
         current_lease = _pick_current_lease(current_by_mac.get(mac, []))
         history = sorted(
             history_by_mac.get(mac, []),
-            key=lambda lease: parse_lease_timestamp(lease.starts) or datetime.min,
+            key=lambda lease: lease_time_local(lease.starts) or datetime.min,
             reverse=True,
         )
 
-        timestamps = [ts for ts in (parse_lease_timestamp(lease.starts) for lease in history) if ts]
+        timestamps = [ts for ts in (lease_time_local(lease.starts) for lease in history) if ts]
         first_seen = min(timestamps) if timestamps else None
         last_seen = max(timestamps) if timestamps else None
 

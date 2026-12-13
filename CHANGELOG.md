@@ -7,6 +7,9 @@ All notable changes to this project are documented here.
 ### Added
 - Address history: "View address history" on any address in the subnet map and in the Leases context menu (and the IP links on Device 360) opens who held that address and when, from the lease records and the DHCP log, with a lookup for a given date and time. Each source says how far back it reaches; when no record covers the moment, the page says so instead of guessing.
 
+### Fixed
+- Lease times are now shown in the server's local time, like the logs, on Device 360, Leases and reservation details (they were shown as stored, in UTC). On servers not set to UTC, the device status ("lease expires in", "last DHCP activity ... ago") and the Wall of Shame time windows were also off by the timezone offset; they now compare like with like.
+
 ## 1.6.3
 
 ### Added

@@ -26,6 +26,7 @@ from .errors import register_exception_handlers
 from .http_redirect import start_redirect_server
 from .i18n import LanguageMiddleware, template_gettext
 from .ip_map import MAX_CELLS
+from .leases import lease_time_display
 from .letsencrypt import renew_forever, startup_pair, verify_gui_after_start
 from .models import User
 from .routers import (
@@ -137,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.templates.env.globals["utilization_color"] = utilization_color
     app.state.templates.env.globals["max_cells"] = MAX_CELLS
     app.state.templates.env.filters["vendor"] = lookup_vendor
+    app.state.templates.env.filters["lease_time"] = lease_time_display
     app.state.templates.env.globals["oui_cached"] = lambda: oui_cache.status(settings.data_dir).cached
     app.state.templates.env.globals["_"] = template_gettext
     app.state.templates.env.globals["csrf_input"] = csrf_input

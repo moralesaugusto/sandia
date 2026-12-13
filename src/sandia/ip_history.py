@@ -6,10 +6,10 @@ how far back each one reaches instead of implying a complete history."""
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
 from .diagnostics.dhcp_log import DhcpEvent
-from .leases import Lease, parse_lease_timestamp
+from .leases import Lease, lease_time_local
 from .wall_of_shame import parse_syslog_timestamp
 
 
@@ -41,16 +41,9 @@ class IpHistory:
     at_event: LoggedEvent | None = None  # last lease grant to this IP at or before `at`
 
 
-def _local(value: str | None) -> datetime | None:
-    # Lease files store UTC (dhcpd writes it, Kea's rows are converted to the
-    # same shape); the log and the form use the server's local time.
-    moment = parse_lease_timestamp(value)
-    return moment.replace(tzinfo=UTC).astimezone().replace(tzinfo=None) if moment else None
-
-
 def build_ip_history(ip: str, records: list[Lease], events: list[DhcpEvent], now: datetime, at: datetime | None = None) -> IpHistory:
     holdings = [
-        Holding(record.mac, record.hostname, _local(record.starts), _local(record.ends), record.binding_state)
+        Holding(record.mac, record.hostname, lease_time_local(record.starts), lease_time_local(record.ends), record.binding_state)
         for record in records
         if record.ip == ip
     ]

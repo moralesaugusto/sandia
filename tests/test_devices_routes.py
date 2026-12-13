@@ -1,3 +1,5 @@
+import time
+
 CONF = """
 subnet 192.168.9.0 netmask 255.255.255.0 {
     range 192.168.9.10 192.168.9.20;
@@ -337,3 +339,18 @@ def test_dashboard_shows_device_counts(admin_client, settings):
     assert b"Devices" in response.content
     assert b"Device problems" in response.content
     assert b"/devices?status=problem" in response.content
+
+
+def test_device_detail_shows_lease_times_in_server_local_time(admin_client, settings, monkeypatch):
+    # The lease file says 08:00 and 20:00 UTC; a UTC-3 server shows 05:00 and 17:00.
+    monkeypatch.setenv("TZ", "America/Sao_Paulo")
+    time.tzset()
+    try:
+        _seed(settings)
+        response = admin_client.get("/devices/aa:aa:aa:aa:aa:01")
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert b"2026-09-02 05:00:00" in response.content
+    assert b"2026-09-02 17:00:00" in response.content
+    assert b"2026/09/02 08:00:00" not in response.content

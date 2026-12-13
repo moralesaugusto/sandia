@@ -1,4 +1,5 @@
-from datetime import datetime, timedelta
+import time
+from datetime import UTC, datetime, timedelta
 
 from sandia.devices import (
     RECENT_WINDOW,
@@ -28,6 +29,8 @@ host deny-bbbbbbbbbb02 {
 
 
 def _fmt(dt: datetime) -> str:
+    # Lease files store UTC; `dt` is local, like `now` in build_devices.
+    dt = dt.astimezone(UTC)
     return f"{dt.isoweekday() % 7} {dt.strftime('%Y/%m/%d %H:%M:%S')}"
 
 
@@ -311,3 +314,19 @@ def test_large_device_inventory_is_built_correctly_and_reasonably_fast():
     assert elapsed < 5.0
     active_count = sum(1 for d in devices if d.status == DeviceStatus.ACTIVE)
     assert active_count > 0
+
+
+def test_status_compares_utc_lease_times_with_local_now(monkeypatch):
+    # A lease that started 30 minutes ago and ends in 2 hours, on a UTC-3 server.
+    monkeypatch.setenv("TZ", "America/Sao_Paulo")
+    time.tzset()
+    try:
+        now = datetime.now()
+        leases = _block("10.0.0.40", "ff:ff:ff:ff:ff:07", "active", now - timedelta(minutes=30), now + timedelta(hours=2))
+        devices = build_devices(parse(CONF), parse_leases(leases), parse_lease_history(leases), [])
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    device = next(d for d in devices if d.mac == "ff:ff:ff:ff:ff:07")
+    assert device.status_detail in ("Active - lease expires in 2h", "Active - lease expires in 1h 59m")
+    assert now - timedelta(minutes=31) < device.last_seen < now - timedelta(minutes=29)

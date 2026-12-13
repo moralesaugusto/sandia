@@ -44,7 +44,7 @@
     <dl class="text-sm space-y-2">
       <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ _("Current IP") }}</dt><dd class="font-mono">{{ device.current_ip or _('None') }}</dd></div>
       <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ _("Lease state") }}</dt><dd>{{ device.current_lease.binding_state if device.current_lease else _('No current lease') }}</dd></div>
-      <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ _("Lease ends") }}</dt><dd>{{ device.current_lease.ends if device.current_lease and device.current_lease.ends else _('Unknown') }}</dd></div>
+      <div class="flex justify-between gap-3"><dt class="text-slate-500">{{ _("Lease ends") }}</dt><dd>{{ (device.current_lease.ends | lease_time if device.current_lease else None) or _('Unknown') }}</dd></div>
       <div class="flex justify-between gap-3">
         <dt class="text-slate-500">{{ _("Subnet") }}</dt>
         <dd>{% if device.subnet %}<a href="/subnets/{{ device.subnet.key }}/map" class="text-emerald-400 hover:underline">{{ device.subnet.network }}/{{ device.subnet.netmask }}</a>{% else %}{{ _("Unknown - no address to match against a subnet") }}{% endif %}</dd>
@@ -91,8 +91,8 @@
       {% for record in device.history %}
       <tr>
         <td class="py-1.5 pr-3 font-mono"><a href="/leases/{{ record.ip | urlencode }}/history" class="hover:underline" title="{{ _("View address history") }}">{{ record.ip }}</a></td>
-        <td class="py-1.5 pr-3 text-slate-400">{{ record.starts or _('unknown') }}</td>
-        <td class="py-1.5 pr-3 text-slate-400">{{ record.ends or _('unknown') }}</td>
+        <td class="py-1.5 pr-3 text-slate-400">{{ record.starts | lease_time or _('unknown') }}</td>
+        <td class="py-1.5 pr-3 text-slate-400">{{ record.ends | lease_time or _('unknown') }}</td>
         <td class="py-1.5 pr-3">{{ record.binding_state or _('unknown') }}</td>
       </tr>
       {% endfor %}

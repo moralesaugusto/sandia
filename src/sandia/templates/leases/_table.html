@@ -28,7 +28,7 @@
         <span class="px-2 py-0.5 rounded-full text-xs {% if lease.is_active %}bg-emerald-950 text-emerald-400{% else %}bg-slate-800 text-slate-400{% endif %}">{{ lease.binding_state or _('unknown') }}</span>
         {% if lease.mac in reserved_macs %}<span class="px-2 py-0.5 rounded-full text-xs bg-pink-950 text-pink-400 ml-1">{{ _("reserved") }}</span>{% endif %}
       </td>
-      <td class="px-4 py-2 text-slate-500">{{ lease.ends or '-' }}</td>
+      <td class="px-4 py-2 text-slate-500">{{ lease.ends | lease_time or '-' }}</td>
       <td class="px-4 py-2 text-right text-slate-500">&#8942;</td>
     </tr>
     {% else %}

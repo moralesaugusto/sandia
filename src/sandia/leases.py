@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 _LEASE_BLOCK_RE = re.compile(r"lease\s+(?P<ip>\S+)\s*\{(?P<body>.*?)\n\}", re.DOTALL)
@@ -95,6 +95,19 @@ def parse_lease_timestamp(value: str | None) -> datetime | None:
         return datetime.strptime(f"{match.group('date')} {match.group('time')}", "%Y/%m/%d %H:%M:%S")
     except ValueError:
         return None
+
+
+def lease_time_local(value: str | None) -> datetime | None:
+    """A lease timestamp in the server's local time. Lease files store UTC
+    (dhcpd writes it, Kea's rows are converted to the same shape); the logs,
+    `datetime.now()` and the UI use local time."""
+    moment = parse_lease_timestamp(value)
+    return moment.replace(tzinfo=UTC).astimezone().replace(tzinfo=None) if moment else None
+
+
+def lease_time_display(value: str | None) -> str | None:
+    moment = lease_time_local(value)
+    return moment.strftime("%Y-%m-%d %H:%M:%S") if moment else None
 
 
 def load_leases(path: Path) -> list[Lease]:

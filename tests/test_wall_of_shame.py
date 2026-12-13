@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 from sandia.devices import build_devices
 from sandia.dhcpd import parse
@@ -17,6 +17,7 @@ def _log_line(dt: datetime, message: str) -> str:
 
 
 def _lease_block(ip: str, mac: str, state: str, starts: datetime) -> str:
+    starts = starts.astimezone(UTC)  # lease files store UTC
     return f"lease {ip} {{\n  starts {starts.isoweekday() % 7} {starts.strftime('%Y/%m/%d %H:%M:%S')};\n  binding state {state};\n  hardware ethernet {mac};\n}}\n"
 
 

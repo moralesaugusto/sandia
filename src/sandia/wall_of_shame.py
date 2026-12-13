@@ -13,7 +13,7 @@ from datetime import datetime, timedelta
 from .devices import Device
 from .dhcpd import DhcpdConfig
 from .diagnostics.dhcp_log import DhcpEvent
-from .leases import Lease, parse_lease_timestamp
+from .leases import Lease, lease_time_local
 from .utilization import find_containing_subnet
 
 TOP_N = 10
@@ -102,14 +102,14 @@ def top_ip_changers(lease_history: list[Lease], devices: list[Device], now: date
 
     entries = []
     for mac, records in records_by_mac.items():
-        ordered = sorted(records, key=lambda r: parse_lease_timestamp(r.starts) or datetime.min)
+        ordered = sorted(records, key=lambda r: lease_time_local(r.starts) or datetime.min)
         change_times: list[datetime | None] = []
         previous_ip = None
         for record in ordered:
             # Renewals (same IP, new block) are not IP changes - only a
             # different address than the immediately preceding one counts.
             if previous_ip is not None and record.ip != previous_ip:
-                change_times.append(parse_lease_timestamp(record.starts))
+                change_times.append(lease_time_local(record.starts))
             previous_ip = record.ip
 
         if window is not None:
@@ -144,7 +144,7 @@ def top_abandoned(
     for record in lease_history:
         if (record.binding_state or "").lower() != "abandoned":
             continue
-        ts = parse_lease_timestamp(record.starts)
+        ts = lease_time_local(record.starts)
         if window is not None and (ts is None or ts < now - window):
             continue
         key = record.mac if record.mac else f"ip:{record.ip}"
@@ -152,9 +152,9 @@ def top_abandoned(
 
     entries = []
     for key, records in groups.items():
-        ordered = sorted(records, key=lambda r: parse_lease_timestamp(r.starts) or datetime.min)
+        ordered = sorted(records, key=lambda r: lease_time_local(r.starts) or datetime.min)
         latest = ordered[-1]
-        timestamps = [parse_lease_timestamp(r.starts) for r in records]
+        timestamps = [lease_time_local(r.starts) for r in records]
         subnet = find_containing_subnet(config, latest.ip)
         entries.append(
             AbandonedEntry(
