@@ -6,9 +6,12 @@ All notable changes to this project are documented here.
 
 ### Added
 - Address history: "View address history" on any address in the subnet map and in the Leases context menu (and the IP links on Device 360) opens who held that address and when, from the lease records and the DHCP log, with a lookup for a given date and time. Each source says how far back it reaches; when no record covers the moment, the page says so instead of guessing.
+- Phones and small screens: below 768 px wide the sidebar becomes a drawer opened from a menu button, the page padding shrinks, and every page fits the screen width (wide tables scroll inside their own box). A long press opens the context menus on touch screens, including iPhones, which never send a right-click. The desktop layout is unchanged.
 
 ### Fixed
 - Lease times are now shown in the server's local time, like the logs, on Device 360, Leases and reservation details (they were shown as stored, in UTC). On servers not set to UTC, the device status ("lease expires in", "last DHCP activity ... ago") and the Wall of Shame time windows were also off by the timezone offset; they now compare like with like.
+- Context menus opened on a scrolled page appeared where the click would have been on the unscrolled page, often far off screen; they now open at the pointer and are kept inside the window.
+- The stylesheet link now changes whenever the stylesheet does, so after an update (including a `git pull` on beta, which keeps the version number) browsers load the new CSS instead of a cached one.
 
 ## 1.6.3
 

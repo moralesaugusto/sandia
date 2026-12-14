@@ -59,6 +59,7 @@ FR: dict[str, str] = {
     "last login:": "dernière connexion :",
     "AI assistant": "Assistant IA",
     "Open AI assistant": "Ouvrir l'assistant IA",
+    "Open menu": "Ouvrir le menu",
     "Close assistant": "Fermer l'assistant",
     "Clear": "Effacer",
     "Question": "Question",

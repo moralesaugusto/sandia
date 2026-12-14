@@ -60,6 +60,7 @@ PT: dict[str, str] = {
     "last login:": "último login:",
     "AI assistant": "Assistente de IA",
     "Open AI assistant": "Abrir assistente de IA",
+    "Open menu": "Abrir menu",
     "Close assistant": "Fechar assistente",
     "Clear": "Limpar",
     "Question": "Pergunta",

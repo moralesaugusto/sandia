@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import hashlib
 import os
 import secrets
 import ssl
@@ -135,6 +136,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         seed_dummy_dns(settings, app.state.engine)
     app.state.templates = Jinja2Templates(directory=BASE_DIR / "templates")
     app.state.templates.env.globals["app_version"] = __version__
+    # From the file's content, not the version: a git pull on beta keeps the
+    # version but changes the CSS, and browsers would keep the old one.
+    app.state.templates.env.globals["css_version"] = hashlib.sha256((BASE_DIR / "static" / "app.css").read_bytes()).hexdigest()[:12]
     app.state.templates.env.globals["utilization_color"] = utilization_color
     app.state.templates.env.globals["max_cells"] = MAX_CELLS
     app.state.templates.env.filters["vendor"] = lookup_vendor

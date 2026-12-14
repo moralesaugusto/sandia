@@ -63,6 +63,7 @@ ES: dict[str, str] = {
     # --- AI assistant ---
     "AI assistant": "Asistente de IA",
     "Open AI assistant": "Abrir asistente de IA",
+    "Open menu": "Abrir menú",
     "Close assistant": "Cerrar asistente",
     "Clear": "Borrar",
     "Question": "Pregunta",

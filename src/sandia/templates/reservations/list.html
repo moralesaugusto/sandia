@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block title %}{{ _("Reservations") }} - Sandia{% endblock %}
 {% block content %}
-<div class="flex items-center justify-between mb-6">
+<div class="flex flex-wrap items-center justify-between gap-3 mb-6">
   <h1 class="text-xl font-semibold">{{ _("Reservations") }}</h1>
   {% if user.role in ('admin', 'operator') %}
   <a href="/reservations/new" class="flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 hover:from-pink-400 hover:to-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('plus', 'w-4 h-4') }} {{ _("New reservation") }}</a>
   {% endif %}
 </div>
 
-<div class="flex items-center gap-3 mb-4">
-  <form method="get" action="/reservations" class="flex-1 max-w-lg flex items-center gap-3">
-    <div class="relative flex-1">
+<div class="flex flex-wrap items-center gap-3 mb-4">
+  <form method="get" action="/reservations" class="flex-1 min-w-0 max-w-lg flex items-center gap-3">
+    <div class="relative flex-1 min-w-0">
       <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">{{ icon('search', 'w-4 h-4') }}</span>
       <input type="search" name="q" value="{{ q }}" placeholder="{{ _("Search by name, MAC or IP...") }}" class="w-full rounded-lg bg-slate-800 border border-slate-700 pl-9 pr-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
     </div>
@@ -27,7 +27,7 @@
 
 <form method="post">{{ csrf_input() }}
   {% if user.role in ('admin', 'operator') %}
-  <div class="flex items-center justify-between mb-3">
+  <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
     <label class="flex items-center gap-2 text-sm text-slate-400">
       <input type="checkbox" id="select-all" class="rounded bg-slate-800 border-slate-700" onchange="document.querySelectorAll('.reservation-checkbox').forEach(cb => cb.checked = this.checked)">
     {{ _("Select all") }}
@@ -38,15 +38,15 @@
 
   <div class="bg-slate-900 border border-slate-800 rounded-xl divide-y divide-slate-800">
     {% for row in rows %}
-    <div class="px-4 py-3 flex items-center justify-between" oncontextmenu="openContextMenu(event, '/reservations/{{ row.host.name }}/menu')">
-      <div class="flex items-center gap-3">
+    <div class="px-4 py-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2" oncontextmenu="openContextMenu(event, '/reservations/{{ row.host.name }}/menu')">
+      <div class="flex items-center gap-3 min-w-0">
         {% if user.role in ('admin', 'operator') %}
         <input type="checkbox" name="names" value="{{ row.host.name }}" class="reservation-checkbox rounded bg-slate-800 border-slate-700 shrink-0">
         {% endif %}
         <div class="w-8 h-8 rounded-lg bg-gradient-to-br from-pink-500/20 to-emerald-500/20 text-emerald-400 flex items-center justify-center shrink-0">{{ icon(row.icon, 'w-4 h-4') }}</div>
-        <div>
-          <div class="font-medium">{{ row.host.name }}</div>
-          <div class="text-sm text-slate-500">
+        <div class="min-w-0">
+          <div class="font-medium break-all">{{ row.host.name }}</div>
+          <div class="text-sm text-slate-500 break-words">
             {{ row.host.mac or _('no MAC') }}
             {% set v = row.host.mac | vendor %}
             {% if v %}<span class="text-slate-600">({{ v }})</span>{% endif %}

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
   <!-- Built by scripts/build-css.sh from tailwind/; rebuild after adding Tailwind classes. -->
-  <link rel="stylesheet" href="/static/app.css?v={{ app_version }}">
+  <link rel="stylesheet" href="/static/app.css?v={{ css_version }}">
   <script src="/static/htmx-2.0.4.min.js"></script>
   <style>
     :root {
@@ -31,6 +31,10 @@
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: var(--slate-700); border-radius: 9999px; }
     summary::-webkit-details-marker { display: none; }
+    @media (pointer: coarse) {
+      /* A long press opens Sandia's menu, not the browser's text callout. */
+      [oncontextmenu] { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+    }
   </style>
 </head>
 <body class="h-full bg-slate-950 text-slate-100" hx-headers='{"X-CSRF-Token": {{ csrf_token() | tojson }}}'>
@@ -171,7 +175,9 @@
 {% endmacro %}
 {% if user %}
   <div class="min-h-full flex">
-    <nav class="w-60 shrink-0 bg-slate-900/80 border-r border-slate-800 flex flex-col backdrop-blur">
+    {# Below md the sidebar is a drawer: hidden off-screen, opened from the top bar. #}
+    <div id="nav-backdrop" class="hidden md:hidden fixed inset-0 z-30 bg-black/50" onclick="toggleNav(false)"></div>
+    <nav id="sidebar" class="w-60 shrink-0 bg-slate-900/80 border-r border-slate-800 flex flex-col backdrop-blur max-md:fixed max-md:inset-y-0 max-md:left-0 max-md:z-40 max-md:bg-slate-900 max-md:-translate-x-full max-md:transition-transform">
       <a href="/" class="flex items-center gap-2.5 px-4 py-4 border-b border-slate-800 hover:bg-slate-800/50 transition-colors">
         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" class="w-8 h-8 shrink-0">
           <rect width="32" height="32" rx="8" fill="#14532d"/>
@@ -283,16 +289,28 @@
           localStorage.setItem(key, JSON.stringify(open));
         }));
         document.addEventListener("keydown", (e) => {
+          if (e.key === "Escape") toggleNav(false);
           const t = e.target;
           if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || t.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t.tagName)) return;
           e.preventDefault();
           document.getElementById("nav-search").focus();
         });
       })();
+      function toggleNav(open) {
+        document.getElementById("sidebar").classList.toggle("max-md:-translate-x-full", !open);
+        document.getElementById("nav-backdrop").classList.toggle("hidden", !open);
+        document.getElementById("nav-open").setAttribute("aria-expanded", open);
+      }
     </script>
-    <main class="flex-1 min-w-0 p-8">
+    <main class="flex-1 min-w-0 p-4 md:p-8">
+      <div class="md:hidden sticky top-0 z-20 -mx-4 -mt-4 mb-2 px-4 py-2 flex items-center gap-3 border-b border-slate-800 bg-slate-950">
+        <button id="nav-open" type="button" onclick="toggleNav(true)" aria-controls="sidebar" aria-expanded="false" aria-label="{{ _('Open menu') }}" class="p-2 -ml-2 rounded-lg text-slate-400 hover:bg-slate-800 hover:text-slate-100">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
+        </button>
+        <a href="/" class="font-semibold tracking-tight">Sandia</a>
+      </div>
       {# Its own row, so it never overlaps a page header's right-hand buttons. #}
-      <div class="flex justify-end -mt-4 mb-2">{{ lang_toggle(lang, request.url.path) }}</div>
+      <div class="flex justify-end md:-mt-4 mb-2">{{ lang_toggle(lang, request.url.path) }}</div>
       {% for rollback in rollbacks or [] %}
       <div class="flex flex-wrap items-center gap-3 rounded-lg border border-amber-900 bg-amber-950/60 px-4 py-2.5 mb-4 text-sm text-amber-200" role="status">
         {{ icon('warning', 'w-4 h-4 shrink-0') }}
@@ -315,7 +333,7 @@
 {% endif %}
 <div id="toast-container" class="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 items-end pointer-events-none"
   {% if flash %}data-flash-message="{{ flash.message }}" data-flash-kind="{{ flash.kind }}"{% endif %}></div>
-<div id="context-menu" class="hidden fixed z-50 bg-slate-800 border border-slate-700 rounded-md shadow-lg text-sm py-1 min-w-44"></div>
+<div id="context-menu" class="hidden fixed z-50 bg-slate-800 border border-slate-700 rounded-md shadow-lg text-sm py-1 min-w-44 max-h-[90vh] overflow-y-auto"></div>
 {% if user and ai_enabled %}
 <button id="ai-toggle" type="button" title="{{ _('AI assistant') }}" aria-label="{{ _('Open AI assistant') }}" onclick="aiToggle()"
   class="fixed bottom-5 right-5 z-40 w-12 h-12 rounded-full bg-gradient-to-br from-pink-500 to-emerald-600 text-white shadow-xl flex items-center justify-center hover:scale-105 transition-transform">{{ icon('chat', 'w-6 h-6') }}</button>
@@ -470,13 +488,43 @@
 function openContextMenu(evt, url) {
   evt.preventDefault();
   const menu = document.getElementById('context-menu');
+  // The menu is position: fixed, so it takes viewport coordinates, kept on screen.
+  const x = evt.clientX, y = evt.clientY;
   htmx.ajax('GET', url, {target: '#context-menu', swap: 'innerHTML'}).then(() => {
-    menu.style.left = evt.pageX + 'px';
-    menu.style.top = evt.pageY + 'px';
     menu.classList.remove('hidden');
+    menu.style.left = Math.max(4, Math.min(x, innerWidth - menu.offsetWidth - 4)) + 'px';
+    menu.style.top = Math.max(4, Math.min(y, innerHeight - menu.offsetHeight - 4)) + 'px';
     document.addEventListener('click', closeContextMenu, {once: true});
   });
 }
+// Touch: a long press opens the same menu a right-click does. Android fires
+// contextmenu on its own; iOS Safari never does, so the press is timed here
+// and only acts when no native contextmenu came first.
+(() => {
+  let timer = null, start = null, native = false, fired = false;
+  document.addEventListener('contextmenu', () => { native = true; }, true);
+  document.addEventListener('touchstart', (e) => {
+    const target = e.target.closest('[oncontextmenu]');
+    if (!target || e.touches.length !== 1) return;
+    start = {x: e.touches[0].clientX, y: e.touches[0].clientY};
+    native = fired = false;
+    timer = setTimeout(() => {
+      timer = null;
+      if (native) return;
+      fired = true;
+      target.dispatchEvent(new MouseEvent('contextmenu', {bubbles: true, cancelable: true, clientX: start.x, clientY: start.y}));
+    }, 600);
+  }, {passive: true});
+  const cancel = () => { clearTimeout(timer); timer = null; };
+  document.addEventListener('touchmove', (e) => {
+    if (timer && Math.hypot(e.touches[0].clientX - start.x, e.touches[0].clientY - start.y) > 10) cancel();
+  }, {passive: true});
+  document.addEventListener('touchcancel', cancel);
+  document.addEventListener('touchend', (e) => {
+    cancel();
+    if (fired) { e.preventDefault(); fired = false; }  // no click after the press: it would close the menu
+  });
+})();
 function closeContextMenu() {
   document.getElementById('context-menu').classList.add('hidden');
 }
