@@ -1,0 +1,8 @@
+{"blocked_services": [
+ {"id": "tiktok", "name": "TikTok", "group": "social_network", "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\"><path d=\"M0 0h24v24H0z\"/></svg>",
+  "rules": ["||tiktok.com^", "||tiktokv.com^", "||tiktokcdn-*.com^"]},
+ {"id": "facebook", "name": "Facebook", "group": "social_network", "icon_svg": "<svg xmlns=\"http://www.w3.org/2000/svg\"/>",
+  "rules": ["||facebook.com^", "|fbcdn-a.akamaihd.net^", "||fb.me"]},
+ {"id": "steam", "name": "Steam", "group": "gaming", "icon_svg": "",
+  "rules": ["||steampowered.com^", "||steamcommunity.com^$dnstype=~CNAME", "||mask.steam.example^$dnsrewrite=NXDOMAIN;;", "/^steam[0-9]+\\.example$/"]}
+], "groups": [{"id": "social_network"}, {"id": "gaming"}]}

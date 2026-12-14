@@ -450,6 +450,12 @@ back, like DHCP changes. Backups are on the Backups page.
   `||example.org^$dnsrewrite=192.0.2.1`, hosts-style lines. Anything else is
   rejected with a reason. Allow rules override block rules written here,
   not blocklists.
+- **Blocked Services**: switches to block whole services (TikTok, Steam,
+  Netflix...) or a whole category, like AdGuard Home. "Download the service
+  list" fetches AdGuard's public list (HostlistsRegistry, GPL-3.0); Sandia
+  does not ship it. Only plain-domain rules are used, the rest are counted
+  as skipped on each service. Saving goes through Review. A custom
+  `@@||name^` rule lets one name of a blocked service through.
 - **Blocklists**: add AdGuard filter lists or hosts files by address (for
   example `https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt`).
   Sandia downloads and converts them (`||domain^`, `@@||domain^`, hosts

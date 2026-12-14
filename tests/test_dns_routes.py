@@ -977,7 +977,7 @@ def test_service_status_page_shows_dhcp_and_dns_together(dns_settings, viewer_cl
 
 
 def test_service_status_page_has_no_dns_card_without_dns(viewer_client):
-    assert "/dns/service" not in viewer_client.get("/service").text
+    assert "DNS overview" not in viewer_client.get("/service").text
 
 
 def test_sidebar_search_finds_pages_and_settings_not_data(dns_settings, admin_client):

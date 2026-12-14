@@ -123,7 +123,7 @@ Every query with its client, the client's MAC address and vendor, and the answer
 <td width="50%" valign="top">
 
 ### AdGuard-compatible blocklists
-Add lists from the AdGuard registry or any hosts file by URL. Each shows its rules and last update; edit, disable, remove, check for updates, or schedule them. Rewrites cover names, wildcards, A, AAAA and CNAME.
+Add lists from the AdGuard registry or any hosts file by URL. Each shows its rules and last update; edit, disable, remove, check for updates, or schedule them. Rewrites cover names, wildcards, A, AAAA and CNAME. Blocked Services switches off whole services or categories (social networks, gaming, streaming...) from AdGuard's public service list.
 
 <img src="screenshots/dns-blocklists.png" alt="DNS blocklists with rules, last updated and schedule">
 

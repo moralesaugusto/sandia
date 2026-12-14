@@ -24,7 +24,7 @@ from ..dhcpd.apply import (
 from ..dhcpd.backend import load_current_leases, load_lease_records
 from ..dhcpd.parser import ParseError
 from ..diff import unified_diff_lines
-from ..dns import certs, leasesync, lists, retention, rules, speed, upstreams
+from ..dns import certs, leasesync, lists, retention, rules, services, speed, upstreams
 from ..dns.config_file import parse_dns_config, render_dns_config
 from ..dns.ctrl import UnboundControlError, run_control
 from ..dns.health import check_dns
@@ -369,6 +369,19 @@ async def client_activity(
     )
 
 
+def _verdict(settings: Settings, config: DnsConfig, name: str) -> rules.Verdict:
+    """What the rules do to a name; a block that comes from a blocked
+    service names the service instead of a rule line nobody wrote."""
+    verdict = rules.evaluate(name, config.enforced_rules)
+    if verdict.rule and verdict.rule not in config.rules:
+        domain = verdict.rule[2:-1]
+        service = next(sid for sid, domains in config.services.items() if domain in domains)
+        catalogue = services.load_catalogue(settings)
+        known = catalogue.by_id().get(service) if catalogue else None
+        return rules.Verdict(verdict.action, _("blocked service {name}", name=known.name if known else service))
+    return verdict
+
+
 @router.get("/menu")
 async def context_menu(
     request: Request,
@@ -378,9 +391,7 @@ async def context_menu(
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
-    verdict = None
-    if name:
-        verdict = rules.evaluate(name, _load(settings).rules)
+    verdict = _verdict(settings, _load(settings), name) if name else None
     names = client_names(settings)
     leases = (
         {lease.ip: lease for lease in load_current_leases(settings)} if client else {}
@@ -522,7 +533,7 @@ async def rules_test(
             verdict=None,
             loaded=None,
         )
-    verdict = rules.evaluate(name, _load(settings).rules)
+    verdict = _verdict(settings, _load(settings), name)
     loaded = None
     if verdict.action in ("blocked", "allowed", "rewritten"):
         try:
@@ -633,6 +644,102 @@ async def record_delete(
 
 
 _SINCE_RE = re.compile(r"since (\d+)")
+
+
+@router.get("/services")
+async def services_page(
+    request: Request,
+    user: User = Depends(require_login),
+    settings: Settings = Depends(get_settings),
+):
+    config = _load(settings)
+    try:
+        catalogue = services.load_catalogue(settings)
+        error = ""
+    except services.CatalogueError as exc:
+        catalogue, error = None, str(exc)
+    groups: dict[str, list] = {key: [] for key in services.GROUPS}
+    known = catalogue.by_id() if catalogue else {}
+    for service in catalogue.services if catalogue else []:
+        groups[service.group or "other"].append(service)
+    # Blocked services the catalogue no longer lists stay blocked until switched off here.
+    gone = [
+        services.Service(sid, sid, "", domains, 0)
+        for sid, domains in sorted(config.services.items())
+        if sid not in known
+    ]
+    groups["other"] += gone
+    return render(
+        request,
+        "dns/services.html",
+        user=user,
+        groups={key: items for key, items in groups.items() if items},
+        group_titles=services.GROUPS,
+        blocked=set(config.services),
+        gone={s.id for s in gone},
+        fetched=_when(catalogue.fetched) if catalogue else "",
+        error=error,
+        source=services.CATALOGUE_URL,
+    )
+
+
+@router.post("/services/catalogue")
+async def services_catalogue(
+    request: Request,
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    try:
+        catalogue = await services.download(settings)
+    except services.CatalogueError as exc:
+        log_action(session, request, user, "dns_services_catalogue_failed", str(exc), success=False)
+        set_flash(request, _("The service list was not updated: {error}", error=str(exc)), kind="error")
+        return RedirectResponse("/dns/services", status_code=303)
+    log_action(session, request, user, "dns_services_catalogue", f"{len(catalogue.services)} services")
+    set_flash(request, _("Service list updated: {n} services.", n=len(catalogue.services)))
+    return RedirectResponse("/dns/services", status_code=303)
+
+
+@router.post("/services")
+async def services_save(
+    request: Request,
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    chosen = set((await request.form()).getlist("service"))
+    config = _load(settings)
+    try:
+        catalogue = services.load_catalogue(settings)
+    except services.CatalogueError as exc:
+        set_flash(request, _("The service list cannot be read: {error}. Update it and try again.", error=str(exc)), kind="error")
+        return RedirectResponse("/dns/services", status_code=303)
+    known = catalogue.by_id() if catalogue else {}
+    blocked = {}
+    for sid in sorted(chosen):
+        if sid in known:
+            blocked[sid] = known[sid].domains  # the catalogue's current domains
+        elif sid in config.services:
+            blocked[sid] = config.services[sid]  # no longer listed: keep what was blocked
+    if blocked == config.services:
+        set_flash(request, _("No changes to apply."))
+        return RedirectResponse("/dns/services", status_code=303)
+    added = sorted(set(blocked) - set(config.services))
+    removed = sorted(set(config.services) - set(blocked))
+    config.services = blocked
+    detail = " ".join([*(f"+{s}" for s in added), *(f"-{s}" for s in removed)]) or "service list updated"
+    return _propose(
+        request,
+        session,
+        settings,
+        user,
+        config,
+        "dns_blocked_services",
+        detail,
+        _("Blocked services saved. Configuration applied."),
+        "/dns/services",
+    )
 
 
 def _when(epoch: float | None) -> str:

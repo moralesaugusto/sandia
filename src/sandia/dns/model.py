@@ -91,6 +91,9 @@ class DnsConfig:
     log_queries: bool = True
     block_mode: str = "nxdomain"
     rules: list[str] = field(default_factory=list)  # AdGuard-syntax lines, see rules.py
+    # Blocked services (dns/services.py): service id -> the domains blocked
+    # for it, copied from the catalogue when it was switched on.
+    services: dict[str, list[str]] = field(default_factory=dict)
     records: list[Record] = field(default_factory=list)
     blocklists: list[Blocklist] = field(
         default_factory=lambda: [Blocklist(slug + ZONE_SUFFIX, "", managed=True, enabled=False) for slug in DEFAULT_LISTS]
@@ -101,3 +104,10 @@ class DnsConfig:
     # Lines and clauses Sandia does not manage, kept as they were.
     extra_server: list[str] = field(default_factory=list)
     extra_clauses: str = ""
+
+    @property
+    def enforced_rules(self) -> list[str]:
+        """Custom rules plus the blocked services' domains. An allow rule
+        beats a block of the same name (rules.py), so a custom @@ rule
+        can let one name of a blocked service through."""
+        return self.rules + [f"||{d}^" for domains in self.services.values() for d in domains]

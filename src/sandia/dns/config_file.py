@@ -67,6 +67,7 @@ _GENERATED_KEYS = {
 }
 
 _CLAUSE_RE = re.compile(r"^([a-z][a-z0-9-]*):\s*$")
+_SERVICE_RE = re.compile(r"^[a-z0-9_]{1,64}$")
 _KEY_RE = re.compile(r"^([a-z][a-z0-9-]*):\s*(.*?)\s*$")
 
 
@@ -130,6 +131,11 @@ def _parse_generated_comment(config: DnsConfig, line: str) -> None:
         config.block_mode = line[len("# block-mode: ") :]
     elif line.startswith("# rule: "):
         config.rules.append(line[len("# rule: ") :])
+    elif line.startswith("# service: "):
+        service, _sep, domain = line[len("# service: ") :].partition(" ")
+        domains = config.services.setdefault(service, [])
+        if domain:
+            domains.append(domain)
     elif line.startswith("# blocklist-off: "):
         name, _sep, url = line[len("# blocklist-off: ") :].partition(" ")
         config.blocklists.append(Blocklist(name, "" if url == "-" else url, managed=url == "-", enabled=False))
@@ -277,10 +283,18 @@ def validate_config(config: DnsConfig) -> None:
             parse_rule(rule)
         except RuleError as exc:
             raise ValueError(f"{rule!r}: {exc}") from exc
+    for service, domains in config.services.items():
+        if not _SERVICE_RE.match(service):
+            raise ValueError(f"{service!r} is not a service id")
+        for domain in domains:
+            try:
+                domain_name(domain)
+            except RuleError as exc:
+                raise ValueError(f"service {service}: {exc}") from exc
     wildcards = {r.name[2:] for r in config.records if r.name.startswith("*.")}
     rule_zones = {
         line.split('"')[1].rstrip(".")
-        for line in unbound_lines(config.rules, config.block_mode)
+        for line in unbound_lines(config.enforced_rules, config.block_mode)
         if line.startswith("local-zone:")
     }
     for record in config.records:
@@ -380,7 +394,12 @@ def render_dns_config(config: DnsConfig) -> str:
     add(f"  # block-mode: {config.block_mode}")
     for rule in config.rules:
         add(f"  # rule: {rule}")
-    for line in unbound_lines(config.rules, config.block_mode):
+    for service, domains in sorted(config.services.items()):
+        if not domains:
+            add(f"  # service: {service}")
+        for domain in domains:
+            add(f"  # service: {service} {domain}")
+    for line in unbound_lines(config.enforced_rules, config.block_mode):
         add(f"  {line}")
     for zone in sorted(wildcards_of(config)):
         add(f'  local-zone: "{zone}." redirect')
