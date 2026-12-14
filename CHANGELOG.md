@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 1.7.1
 
 ### Changed
 - DNS: Rules, Blocked Services and Blocklists are now tabs of one sidebar entry, Filtering. Their addresses are unchanged.
