@@ -450,7 +450,7 @@ def render_dns_config(config: DnsConfig) -> str:
 def needs_restart(old_text: str, new_text: str) -> bool:
     """Whether loading new_text takes a restart instead of `reload_keep_cache`.
     Only what was checked to take effect on a reload is exempt: rules,
-    records, the block mode and the upstream addresses. Anything else
+    blocked services, records, the block mode and the upstream addresses. Anything else
     (listeners, TLS, cache sizes, modules, hand-written settings) restarts -
     for instance Unbound does not re-read its CA bundle on a reload."""
     if not old_text.strip():
@@ -464,6 +464,7 @@ def needs_restart(old_text: str, new_text: str) -> bool:
         return replace(
             config,
             rules=[],
+            services={},
             records=[],
             block_mode="nxdomain",
             upstreams=[Upstream("", u.tls_name and "tls") for u in config.upstreams[:1]],

@@ -87,7 +87,7 @@ def test_unreadable_server_line_is_reported():
 def test_restart_unless_the_change_is_known_to_apply_on_reload():
     base = render_dns_config(DnsConfig(upstreams=[Upstream("9.9.9.9")]))
     reloadable = render_dns_config(
-        DnsConfig(upstreams=[Upstream("8.8.8.8")], rules=["||a.example^"], records=[Record("a.lan", "A", "10.0.0.1")], block_mode="refuse")
+        DnsConfig(upstreams=[Upstream("8.8.8.8")], rules=["||a.example^"], services={"tiktok": ["tiktok.com"]}, records=[Record("a.lan", "A", "10.0.0.1")], block_mode="refuse")
     )
     assert not needs_restart(base, reloadable)
     for changed in [
