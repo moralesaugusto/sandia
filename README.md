@@ -24,7 +24,7 @@ A modern web console and front end for **Kea DHCPv4** and the **Unbound** DNS re
 
 ## Ask your DHCP server questions
 
-Sandia includes an **AI assistant** that you connect to your own [Ollama](https://ollama.com) server. It opens as a floating, draggable chat window on every page (the screenshot above), and answers in plain language using your live data: the service status, `kea-dhcp4.conf`, active leases and the recent DHCP log.
+Sandia includes an **AI assistant** that you connect to your own [Ollama](https://ollama.com) server. It opens as a floating, draggable chat window on every page (the screenshot above), and answers in plain language using your live data: the service status, `kea-dhcp4.conf`, active leases, the lease records Kea still keeps and the recent DHCP log, plus, when Sandia manages Unbound, its settings, counters and the last hour of DNS queries.
 
 > *How full is the DHCP pool, and is anything wrong with the server?*
 > *Which devices have static reservations?*
@@ -34,6 +34,7 @@ Sandia includes an **AI assistant** that you connect to your own [Ollama](https:
 - **Private by design.** It talks only to the Ollama instance you choose, on your own network. Nothing is sent to a cloud service.
 - **Read-only.** The assistant explains and points you to the right page; it never changes your configuration.
 - **Two-minute setup.** Go to *System > AI Settings*, enter your Ollama server's IP, click *Load models* and pick one. The chat button appears for every user. Leave it unset and Sandia works exactly the same without it.
+- **Context size: 16k by default.** The model reads Sandia's snapshot of your network, the conversation and its reply within one context window. Ollama's own default depends on the GPU (4k tokens below 24 GB of video memory), which is too small: the model would silently miss part of your data. So Sandia sends a context size with every question, 16k (16,384 tokens) unless you change it under *System > AI Settings*. 16k holds the snapshot of most home and small-office networks. Pick 32k or more for large networks if the Ollama host has the memory: a bigger window needs noticeably more RAM or video memory, and a model never reads more than its own maximum. Pick 8k on a small machine; the model then sees less of the data.
 - **Speaks your language.** Replies follow the language setting (English, Spanish, French or Portuguese), and the conversation stays open as you move between pages.
 
 ## Highlights

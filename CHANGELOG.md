@@ -6,6 +6,7 @@ All notable changes to this project are documented here.
 
 ### Added
 - The AI assistant now sees DNS too, when Sandia manages Unbound: the service status, Sandia's Unbound settings, the counters since Unbound started, and the last hour of the query log (totals, most asked and most blocked names, busiest clients, SERVFAIL names and the last 100 queries). It also gets the lease records the DHCP server still keeps, so it can say who held an address and when.
+- AI assistant context size: Sandia now tells Ollama how large a context window to use, 16k tokens by default, adjustable under System > AI Settings (4k to 128k). Ollama's own default is 4k on machines with less than 24 GB of video memory, too small for the snapshot, so the model silently missed part of the data. The README explains the trade-off.
 
 ### Fixed
 - The AI assistant got lease times in UTC next to log lines in local time, with nothing saying which was which; it now gets them in local time and is told so. Its instructions also named a page that no longer exists (Advanced Settings > Raw Config).

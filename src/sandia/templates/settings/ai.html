@@ -26,6 +26,13 @@
       <label class="block text-sm text-slate-400 mb-1" for="reply_timeout">{{ _("Reply timeout (s)") }}</label>
       <input id="reply_timeout" name="reply_timeout" type="number" min="1" max="3600" value="{{ ai.reply_timeout }}" class="w-full rounded-md bg-slate-800 border border-slate-700 px-3 py-2 text-sm font-mono">
     </div>
+    <div class="col-span-2">
+      <label class="block text-sm text-slate-400 mb-1" for="context_size">{{ _("Context size (tokens)") }}</label>
+      <select id="context_size" name="context_size" class="w-full rounded-md bg-slate-800 border border-slate-700 px-3 py-2 text-sm font-mono">
+        {% for size in context_sizes %}<option value="{{ size }}"{% if size == ai.context_size %} selected{% endif %}>{{ size // 1024 }}k ({{ size }})</option>{% endfor %}
+      </select>
+      <p class="text-xs text-slate-500 mt-1">{{ _("How much text the model can read at once: Sandia's snapshot of your network, the conversation and the reply. Sent to Ollama with every question. 16k fits most networks; a larger size uses more memory on the Ollama server, and a model only reads as much as it supports.") }}</p>
+    </div>
     <p class="col-span-2 text-xs text-slate-500">{{ _("Connect timeout also applies to loading the model list. Reply timeout is how long to wait without any output from the model, for example while it loads; it restarts with every chunk of the reply.") }}</p>
   </div>
   <div>

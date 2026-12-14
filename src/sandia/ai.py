@@ -51,6 +51,11 @@ MAX_HISTORY_MESSAGES = 20
 MAX_QUESTION_CHARS = 4_000
 MAX_IMPACT_CHARS = 12_000
 MAX_REPLY_TOKENS = 1_024
+# Ollama's own default window depends on the GPU (4k below 24 GB of VRAM),
+# too small for the snapshot, so Sandia always sends one. Bigger windows cost
+# memory on the Ollama host; 16k fits most snapshots on common hardware.
+CONTEXT_SIZES = (4096, 8192, 16384, 32768, 65536, 131072)
+DEFAULT_CONTEXT_SIZE = 16384
 
 SYSTEM_PROMPT = """\
 You are the assistant built into Sandia, a web console for {server}. \
@@ -232,12 +237,17 @@ def clean_history(messages: list) -> list[dict]:
 
 
 async def chat_stream(
-    url: str, model: str, messages: list[dict], connect_timeout: float = 10.0, reply_timeout: float = 300.0
+    url: str,
+    model: str,
+    messages: list[dict],
+    connect_timeout: float = 10.0,
+    reply_timeout: float = 300.0,
+    context_size: int = DEFAULT_CONTEXT_SIZE,
 ) -> AsyncIterator[str]:
     """Yield reply text chunks from Ollama's streaming /api/chat. Failures
     are yielded as a visible bracketed line so the user sees them in the
     chat window rather than an empty reply."""
-    payload = {"model": model, "messages": messages, "stream": True, "options": {"num_predict": MAX_REPLY_TOKENS}}
+    payload = {"model": model, "messages": messages, "stream": True, "options": {"num_predict": MAX_REPLY_TOKENS, "num_ctx": context_size}}
     try:
         async with (
             httpx.AsyncClient(timeout=httpx.Timeout(connect_timeout, read=reply_timeout)) as client,

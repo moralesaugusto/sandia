@@ -5,6 +5,8 @@ from pydantic import BaseModel
 from sqlmodel import Session
 
 from ..ai import (
+    CONTEXT_SIZES,
+    DEFAULT_CONTEXT_SIZE,
     SYSTEM_PROMPT,
     build_context,
     chat_stream,
@@ -60,7 +62,7 @@ async def ai_settings_form(
     user: User = Depends(require_role("admin")),
     session: Session = Depends(get_session),
 ):
-    return render(request, "settings/ai.html", user=user, ai=load_ai_settings(session), default_prompt=SYSTEM_PROMPT)
+    return render(request, "settings/ai.html", user=user, ai=load_ai_settings(session), default_prompt=SYSTEM_PROMPT, context_sizes=CONTEXT_SIZES)
 
 
 @router.post("/settings/ai")
@@ -72,6 +74,7 @@ async def ai_settings_submit(
     model: str = Form(""),
     connect_timeout: int = Form(10),
     reply_timeout: int = Form(300),
+    context_size: int = Form(DEFAULT_CONTEXT_SIZE),
     system_prompt_text: str = Form("", alias="system_prompt"),
 ):
     try:
@@ -88,6 +91,10 @@ async def ai_settings_submit(
         )
         return RedirectResponse("/settings/ai", status_code=303)
 
+    if context_size not in CONTEXT_SIZES:
+        set_flash(request, _("Choose one of the listed context sizes."), kind="error")
+        return RedirectResponse("/settings/ai", status_code=303)
+
     prompt = system_prompt_text.replace("\r\n", "\n").strip()
     if len(prompt) > MAX_PROMPT_CHARS:
         set_flash(request, _("The system prompt is limited to {n} characters.", n=MAX_PROMPT_CHARS), kind="error")
@@ -98,11 +105,12 @@ async def ai_settings_submit(
     ai.model = model.strip()
     ai.connect_timeout = connect_timeout
     ai.reply_timeout = reply_timeout
+    ai.context_size = context_size
     ai.system_prompt = "" if prompt in ("", SYSTEM_PROMPT.strip()) else prompt
     session.add(ai)
     session.commit()
 
-    log_action(session, request, user, "ai_settings_update", f"ollama_url={ai.ollama_url or '-'} model={ai.model or '-'} connect_timeout={ai.connect_timeout} reply_timeout={ai.reply_timeout} custom_prompt={bool(ai.system_prompt)}")
+    log_action(session, request, user, "ai_settings_update", f"ollama_url={ai.ollama_url or '-'} model={ai.model or '-'} connect_timeout={ai.connect_timeout} reply_timeout={ai.reply_timeout} context_size={ai.context_size} custom_prompt={bool(ai.system_prompt)}")
     set_flash(request, _("AI settings saved.") if ai.configured else _("AI settings saved. The assistant stays off until both a server and a model are set."))
     return RedirectResponse("/settings/ai", status_code=303)
 
@@ -148,4 +156,4 @@ async def ai_chat(
     context = await build_context(settings, _review_text(settings, body.review_token, user))
     server = get_backend(settings).label + (" and the Unbound DNS resolver" if settings.dns_enabled else "")
     messages = [{"role": "system", "content": f"{system_prompt(server, ai.system_prompt)}\n\n{context}"}, *history]
-    return StreamingResponse(chat_stream(ai.ollama_url, ai.model, messages, ai.connect_timeout, ai.reply_timeout), media_type="text/plain; charset=utf-8")
+    return StreamingResponse(chat_stream(ai.ollama_url, ai.model, messages, ai.connect_timeout, ai.reply_timeout, ai.context_size), media_type="text/plain; charset=utf-8")

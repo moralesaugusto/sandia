@@ -36,6 +36,7 @@ class AiSettings(SQLModel, table=True):
     model: str = ""
     connect_timeout: int = 10  # seconds; also bounds the model-list request
     reply_timeout: int = 300  # seconds of silence from Ollama before giving up
+    context_size: int = 16384  # tokens, sent as Ollama's num_ctx on every question
     system_prompt: str = ""  # empty = built-in default prompt
 
     @property

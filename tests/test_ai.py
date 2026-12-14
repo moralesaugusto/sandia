@@ -316,3 +316,48 @@ def test_ai_settings_custom_system_prompt(admin_client, app):
     admin_client.post("/settings/ai", data={**base, "system_prompt": ai.SYSTEM_PROMPT})
     with Session(app.state.engine) as session:
         assert session.get(AiSettings, 1).system_prompt == ""
+
+
+async def test_chat_stream_sends_the_context_size(monkeypatch):
+    sent = []
+
+    def handler(request):
+        sent.append(json.loads(request.content)["options"])
+        return httpx.Response(200, text="")
+
+    _mock_ollama(monkeypatch, handler)
+    [c async for c in ai.chat_stream("http://ollama:11434", "m", [])]
+    [c async for c in ai.chat_stream("http://ollama:11434", "m", [], context_size=32768)]
+    assert [options["num_ctx"] for options in sent] == [16384, 32768]
+
+
+def test_ai_settings_context_size_defaults_to_16k_and_saves(admin_client, app):
+    assert '<option value="16384" selected>16k (16384)</option>' in admin_client.get("/settings/ai").text
+    admin_client.post("/settings/ai", data={"ollama_url": "10.0.0.5", "model": "m", "context_size": "65536"})
+    with Session(app.state.engine) as session:
+        assert session.get(AiSettings, 1).context_size == 65536
+    assert '<option value="65536" selected>64k (65536)</option>' in admin_client.get("/settings/ai").text
+
+
+def test_ai_settings_rejects_unlisted_context_size(admin_client, app):
+    admin_client.post("/settings/ai", data={"ollama_url": "10.0.0.5", "model": "m", "context_size": "5000"})
+    with Session(app.state.engine) as session:
+        saved = session.get(AiSettings, 1)
+        assert saved is None or saved.context_size == 16384
+
+
+def test_chat_uses_the_saved_context_size(viewer_client, app, monkeypatch):
+    with Session(app.state.engine) as session:
+        session.add(AiSettings(id=1, ollama_url="http://10.0.0.5:11434", model="m", context_size=8192))
+        session.commit()
+    seen = []
+
+    async def fake_chat_stream(url, model, messages, connect_timeout, reply_timeout, context_size):
+        seen.append(context_size)
+        yield "ok"
+
+    from sandia.routers import ai as ai_router
+
+    monkeypatch.setattr(ai_router, "chat_stream", fake_chat_stream)
+    viewer_client.post("/ai/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+    assert seen == [8192]

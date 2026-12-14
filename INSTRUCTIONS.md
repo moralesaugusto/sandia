@@ -87,15 +87,17 @@ see "Kea DHCPv4" below.
   audit logging, and login rate-limiting.
 - Toast notifications for every config change, success or failure.
 - AI assistant: a floating chat window (bottom-right button, draggable)
-  that answers questions about the DHCP config, leases and log using a
-  local [Ollama](https://ollama.com) server. It is read-only - it never
-  changes anything. An admin sets the Ollama server address (an IP or
-  hostname defaults to `http://<host>:11434`) and model under Advanced
-  Settings > AI Settings ("Load models" lists what the server has
-  installed); the button appears only once both are set. Every question
-  sends a snapshot of the service status, the DHCP config, active leases and
-  the last 150 DHCP log lines to that server, so point it only at an
-  Ollama instance you trust with that data.
+  that answers questions about the DHCP and DNS config, leases and logs
+  using a local [Ollama](https://ollama.com) server. It is read-only - it
+  never changes anything. An admin sets the Ollama server address (an IP or
+  hostname defaults to `http://<host>:11434`), the model and the context
+  size (16k tokens by default; see the README) under System > AI Settings
+  ("Load models" lists what the server has installed); the button appears
+  only once both server and model are set. Every question sends a snapshot
+  of the service status, the DHCP config, active leases, the newest 150
+  lease records and the last 150 DHCP log lines, plus, when Unbound is
+  managed, its settings, counters and the last hour of DNS queries, to that
+  server, so point it only at an Ollama instance you trust with that data.
 - English, Spanish, French and Brazilian Portuguese UI: the EN | ES | FR | PT
   switch in the top-right corner (also on the login page). English is the
   default; the choice is saved on your account. Acronyms, config keywords and the terms lease,

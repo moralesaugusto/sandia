@@ -26,6 +26,7 @@ _ADDED_COLUMNS = {
     "aisettings": {
         "connect_timeout": "INTEGER NOT NULL DEFAULT 10",
         "reply_timeout": "INTEGER NOT NULL DEFAULT 300",
+        "context_size": "INTEGER NOT NULL DEFAULT 16384",
         "system_prompt": "TEXT NOT NULL DEFAULT ''",
     },
 }
