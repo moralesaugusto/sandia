@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented here.
 
+## 1.7.3
+
+### Changed
+- DNS Settings: the log file rotation size can be any whole number of MB from 1 to 2048 (2 GB), 50 MB by default; the former sizes are offered as suggestions.
+
+### Added
+- DNS Query Log: a Service column naming the blocked or detected service that matched a query and its category, and a category filter.
+- DNS Overview: Top services and Top categories, counting the queries blocked or detected services matched in the selected range.
+- DNS: exclude client addresses or networks from filtering, on the Rules tab or by right-clicking a client. Custom rules, blocked services and blocklists do not apply to them; local records and detection still do. Applied with a reload, using Unbound's access-control and zone tags.
+
 ## 1.7.2
 
 ### Added

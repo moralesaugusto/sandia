@@ -33,6 +33,14 @@
       </form>
       <div id="rule-test" class="mt-3 text-sm"></div>
     </div>
+    <form method="post" action="/dns/exclude" class="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-2">{{ csrf_input() }}
+      <h2 class="font-semibold text-sm">{{ _("Clients excluded from filtering") }}</h2>
+      <p class="text-xs text-slate-500">{{ _("One IP address or network per line. Custom rules, blocked services and blocklists do not apply to them; local records and detection still do.") }}</p>
+      <textarea name="text" rows="4" spellcheck="false" placeholder="192.168.1.50&#10;192.168.1.64/28" class="w-full font-mono text-sm bg-slate-800 border border-slate-700 rounded-lg p-2 focus:outline-none focus:ring-2 focus:ring-emerald-500" {% if user.role == 'viewer' %}readonly{% endif %}>{{ exclude_text }}</textarea>
+      {% if user.role in ('admin', 'operator') %}
+      <button type="submit" class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-3 py-2">{{ icon('send', 'w-4 h-4') }} {{ _("Review and apply") }}</button>
+      {% endif %}
+    </form>
     <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 text-sm text-slate-400 space-y-1">
       <h2 class="font-semibold text-slate-200 mb-1">{{ _("Syntax") }}</h2>
       <div><code class="text-slate-200">||example.org^</code> {{ _("block the domain and its subdomains") }}</div>

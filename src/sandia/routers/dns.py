@@ -108,21 +108,37 @@ def _load(settings: Settings) -> DnsConfig:
     return config
 
 
-def _detected_names(settings: Settings) -> dict[str, str]:
-    """Domain of a detected service -> the service's name (its id when the
-    service list cannot be read), to label detected queries."""
+def _service_labels(settings: Settings) -> dict[str, tuple[str, str]]:
+    """Domain of a blocked or detected service -> (service name, category
+    id), to label the queries it matched. The name is the service id when
+    the service list cannot be read; the category is "" when it is unknown.
+    Only services in use now are mapped: a domain a custom rule also covers
+    is left to the rule."""
     try:
         config = _load(settings)
     except ParseError:
         return {}
-    if not config.detect:
+    if not config.services and not config.detect:
         return {}
     try:
         catalogue = services.load_catalogue(settings)
     except services.CatalogueError:
         catalogue = None
     known = catalogue.by_id() if catalogue else {}
-    return {d: known[sid].name if sid in known else sid for sid, domains in config.detect.items() for d in domains}
+    ruled = set()
+    for line in config.rules:
+        try:
+            rule = rules.parse_rule(line)
+        except rules.RuleError:
+            continue
+        if rule:
+            ruled.add(rule.domain)
+    return {
+        domain: (known[sid].name, known[sid].group) if sid in known else (sid, "")
+        for sid, domains in [*config.detect.items(), *config.services.items()]
+        for domain in domains
+        if domain not in ruled
+    }
 
 
 def _propose(
@@ -220,12 +236,23 @@ async def overview(
     # (the log for 1h, as the graph), the rest from the log within the range.
     queries = [q for q in queries if q.epoch >= since]
     blocked = [q for q in queries if q.blocked_by]
-    names = _detected_names(settings)
+    labels = _service_labels(settings)
+    # Queries a blocked or detected service matched, per service and per category: [queries, blocked].
+    per_service: dict[tuple[str, str], list[int]] = {}
+    per_category: dict[str, list[int]] = {}
+    for q in queries:
+        label = labels.get(q.blocked_by or q.detected_by or "")
+        if label:
+            category = label[1] or "other"
+            for counts in (per_service.setdefault((label[0], category), [0, 0]), per_category.setdefault(category, [0, 0])):
+                counts[0] += 1
+                counts[1] += bool(q.blocked_by)
     detected: dict[str, tuple[int, set[str]]] = {}
     for q in queries:
         if q.detected_by:
-            count, clients = detected.get(names.get(q.detected_by, q.detected_by), (0, set()))
-            detected[names.get(q.detected_by, q.detected_by)] = (count + 1, clients | {q.client})
+            name = labels.get(q.detected_by, (q.detected_by, ""))[0]
+            count, clients = detected.get(name, (0, set()))
+            detected[name] = (count + 1, clients | {q.client})
     if range == "1h":
         answered = [q for q in queries if not q.blocked_by]
         hits = sum(1 for q in answered if q.cached)
@@ -260,6 +287,10 @@ async def overview(
         top_clients=top(queries, lambda q: q.client),
         top_detected=sorted(((name, n, len(c)) for name, (n, c) in detected.items()), key=lambda row: (-row[1], row[0]))[:10],
         detect_on=bool(config.detect),
+        services_on=bool(labels),
+        top_services=sorted(((name, cat, n, b) for (name, cat), (n, b) in per_service.items()), key=lambda r: (-r[2], r[0]))[:10],
+        top_categories=sorted(((cat, n, b) for cat, (n, b) in per_category.items()), key=lambda r: (-r[1], r[0]))[:10],
+        group_titles=services.GROUPS,
         client_names=client_names(settings),
         client_macs=client_macs(settings),
         oui_cached=oui_cache.status(settings.data_dir).cached,
@@ -279,12 +310,16 @@ def _query_context(
     until: str = "",
     page: int = 1,
     per: int = 0,
+    category: str = "",
 ) -> dict:
     per = per if per in PAGE_SIZES else advanced.get(settings).page_size  # 0 or unknown: the saved default
     start, end = _window(last, since, until)
     queries, unavailable = load_dns_queries(settings, start, end)
     macs = client_macs(settings)
+    labels = _service_labels(settings)
     matching = filter_queries(queries, q, qtype, state, macs, lookup_vendor, client, vendor)
+    if category:
+        matching = [m for m in matching if (label := labels.get(m.blocked_by or m.detected_by or "")) and (label[1] or "other") == category]
     pages = max(1, -(-len(matching) // per))
     page = min(max(1, page), pages)
     return {
@@ -306,7 +341,10 @@ def _query_context(
         "client_names": client_names(settings),
         "client_macs": macs,
         "oui_cached": oui_cache.status(settings.data_dir).cached,
-        "detected_names": _detected_names(settings),
+        "labels": labels,
+        "categories": sorted({label[1] or "other" for label in labels.values()}, key=list(services.GROUPS).index),
+        "group_titles": services.GROUPS,
+        "category": category,
     }
 
 
@@ -350,10 +388,11 @@ async def query_log(
     until: str = "",
     page: int = 1,
     per: int = 0,
+    category: str = "",
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
-    context = await asyncio.to_thread(_query_context, request, settings, q, qtype, state, client, vendor, last, since, until, page, per)
+    context = await asyncio.to_thread(_query_context, request, settings, q, qtype, state, client, vendor, last, since, until, page, per, category)
     log_enabled = _load(settings).log_queries
     return render(
         request,
@@ -385,6 +424,7 @@ async def query_table(
     until: str = "",
     page: int = 1,
     per: int = 0,
+    category: str = "",
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
@@ -392,7 +432,7 @@ async def query_table(
         request,
         "dns/_queries_table.html",
         user=user,
-        **await asyncio.to_thread(_query_context, request, settings, q, qtype, state, client, vendor, last, since, until, page, per),
+        **await asyncio.to_thread(_query_context, request, settings, q, qtype, state, client, vendor, last, since, until, page, per, category),
     )
 
 
@@ -445,7 +485,8 @@ async def context_menu(
     user: User = Depends(require_login),
     settings: Settings = Depends(get_settings),
 ):
-    verdict = _verdict(settings, _load(settings), name) if name else None
+    config = _load(settings)
+    verdict = _verdict(settings, config, name) if name else None
     names = client_names(settings)
     leases = (
         {lease.ip: lease for lease in load_current_leases(settings)} if client else {}
@@ -460,6 +501,8 @@ async def context_menu(
         hostname=names.get(client),
         lease=leases.get(client),
         by=by,
+        excluded=_excluded(config, client) if client else False,
+        exact_exclusion=client in config.exclude,
     )
 
 
@@ -505,6 +548,84 @@ async def quick_rule(
     )
 
 
+def _client_entry(text: str) -> str:
+    """An address or network as stored: a single address without /32 or /128."""
+    network = ipaddress.ip_network(text.strip(), strict=False)
+    return str(network.network_address) if network.num_addresses == 1 else str(network)
+
+
+def _excluded(config: DnsConfig, client: str) -> bool:
+    try:
+        address = ipaddress.ip_address(client)
+    except ValueError:
+        return False
+    return any(address in ipaddress.ip_network(entry, strict=False) for entry in config.exclude)
+
+
+@router.post("/exclude")
+async def exclude_save(
+    request: Request,
+    text: str = Form(""),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    entries = []
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        try:
+            entry = _client_entry(line)
+        except ValueError:
+            set_flash(request, _("{entry} is not an IP address or a network such as 192.168.1.0/24.", entry=line.strip()), kind="error")
+            return RedirectResponse("/dns/rules", status_code=303)
+        if entry not in entries:
+            entries.append(entry)
+    config = _load(settings)
+    config.exclude = entries
+    return _propose(
+        request,
+        session,
+        settings,
+        user,
+        config,
+        "dns_exclude",
+        ", ".join(entries) or "none",
+        _("Excluded clients saved. Configuration applied."),
+        "/dns/rules",
+    )
+
+
+@router.post("/exclude/quick")
+async def exclude_quick(
+    request: Request,
+    client: str = Form(...),
+    action: str = Form(...),
+    back: str = Form("/dns/queries"),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    """Excludes one client from filtering, or filters it again (removing an
+    entry for exactly that address)."""
+    back = back if back in ("/dns/queries", "/dns", "/dns/rules") else "/dns/queries"
+    if action not in ("exclude", "include"):
+        raise HTTPException(status_code=400)
+    try:
+        entry = _client_entry(str(ipaddress.ip_address(client.strip())))
+    except ValueError:
+        set_flash(request, _("{entry} is not an IP address or a network such as 192.168.1.0/24.", entry=client), kind="error")
+        return RedirectResponse(back, status_code=303)
+    config = _load(settings)
+    if action == "exclude":
+        config.exclude = [*config.exclude, entry] if entry not in config.exclude else config.exclude
+        message = _("{client} is excluded from filtering. Configuration applied.", client=entry)
+    else:
+        config.exclude = [e for e in config.exclude if e != entry]
+        message = _("{client} is filtered again. Configuration applied.", client=entry)
+    return _propose(request, session, settings, user, config, f"dns_{action}_client", entry, message, back)
+
+
 @router.get("/rules")
 async def rules_page(
     request: Request,
@@ -521,6 +642,7 @@ async def rules_page(
         block_modes=list(BLOCK_MODES),
         errors=[],
         result=None,
+        exclude_text="\n".join(config.exclude),
     )
 
 
@@ -551,6 +673,7 @@ async def rules_save(
             block_modes=list(BLOCK_MODES),
             errors=errors,
             result=None,
+            exclude_text="\n".join(_load(settings).exclude),
         )
     config = _load(settings)
     config.rules = lines
@@ -1244,8 +1367,9 @@ async def log_rotate_save(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    if mb not in querydb.ROTATE_CHOICES:
-        raise HTTPException(status_code=422)
+    if not 1 <= mb <= querydb.ROTATE_MAX:
+        set_flash(request, _("The rotation size must be between 1 and {max} MB.", max=querydb.ROTATE_MAX), kind="error")
+        return RedirectResponse("/dns/settings", status_code=303)
     querydb.save_rotate_mb(settings, mb)
     log_action(session, request, user, "dns_log_rotate", f"{mb} MB")
     set_flash(request, _("Unbound's log file is rotated at {n} MB.", n=mb))
@@ -1304,7 +1428,8 @@ async def settings_page(
         retention_days=retention.get(settings),
         retention_choices=retention.CHOICES,
         rotate_mb=querydb.rotate_mb(settings),
-        rotate_choices=querydb.ROTATE_CHOICES,
+        rotate_presets=querydb.ROTATE_PRESETS,
+        rotate_max=querydb.ROTATE_MAX,
         query_store=await asyncio.to_thread(querydb.size, settings),
         log_path=str(settings.dns_log_path),
         listen_text="\n".join(config.listen),

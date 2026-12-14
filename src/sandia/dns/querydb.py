@@ -30,8 +30,9 @@ from .querylog import DnsQuery, Pending, parse_query_log
 log = logging.getLogger(__name__)
 
 DB_NAME = "dns-queries.db"
-ROTATE_CHOICES = (10, 50, 100, 500)  # MB
-ROTATE_DEFAULT = 50
+ROTATE_DEFAULT = 50  # MB
+ROTATE_MAX = 2048  # MB; any whole number from 1 up to this
+ROTATE_PRESETS = (10, 50, 100, 500, 1024, 2048)  # offered as suggestions
 INGEST_EVERY = 5  # seconds
 CHUNK = 8 * 2**20
 
@@ -221,7 +222,7 @@ def rotate_mb(settings: Settings) -> int:
         mb = int(_rotate_path(settings).read_text())
     except (OSError, ValueError):
         return ROTATE_DEFAULT
-    return mb if mb in ROTATE_CHOICES else ROTATE_DEFAULT
+    return mb if 1 <= mb <= ROTATE_MAX else ROTATE_DEFAULT
 
 
 def save_rotate_mb(settings: Settings, mb: int) -> None:

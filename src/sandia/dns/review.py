@@ -28,7 +28,7 @@ _LABELS = {
     "log_queries": "Query logging",
     "block_mode": "Block mode",
 }
-_LISTS = {"rules": "rule", "services": "blocked service", "detect": "detected service", "records": "record", "blocklists": "blocklist"}
+_LISTS = {"rules": "rule", "services": "blocked service", "detect": "detected service", "exclude": "client excluded from filtering", "records": "record", "blocklists": "blocklist"}
 
 
 @dataclass

@@ -186,11 +186,15 @@ def test_detect_mode_from_the_services_page_reaches_the_query_log(catalogue, ope
 
 def test_settings_page_rotates_and_clears(dns_settings, operator_client):  # noqa: F811
     page = operator_client.get("/dns/settings").text
-    assert "Rotate the log file at" in page and "500 MB" in page and "Clear query database" in page
-    assert "queries stored" in page
-    operator_client.post("/dns/log/rotate", data={"mb": "100"})
-    assert querydb.rotate_mb(dns_settings) == 100
-    assert operator_client.post("/dns/log/rotate", data={"mb": "7"}).status_code == 422
+    assert "Rotate the log file at" in page and 'name="mb" value="50"' in page and 'max="2048"' in page
+    assert "Clear query database" in page and "queries stored" in page
+    operator_client.post("/dns/log/rotate", data={"mb": "300"})
+    assert querydb.rotate_mb(dns_settings) == 300  # any size, not only the suggestions
+    operator_client.post("/dns/log/rotate", data={"mb": "2048"})
+    assert querydb.rotate_mb(dns_settings) == 2048
+    for too_big_or_small in ("2049", "0"):
+        refused = operator_client.post("/dns/log/rotate", data={"mb": too_big_or_small}, follow_redirects=True).text
+        assert "between 1 and 2048 MB" in refused and querydb.rotate_mb(dns_settings) == 2048
     response = operator_client.post("/dns/log/clear", data={"back": "/dns/settings"})
     assert response.headers["location"] == "/dns/settings" and querydb.size(dns_settings)["rows"] == 0
 
@@ -216,3 +220,41 @@ def test_identical_queries_in_flight_each_keep_their_mark(log):
     log.dns_log_path.write_text(inform + inform + reply + inform + reply + reply)
     querydb.ingest(log)
     assert [q.detected_by for q in querydb.load(log)] == ["youtube.com"] * 3
+
+
+def test_query_log_names_the_service_and_category_and_filters_by_category(catalogue, operator_client, commands):  # noqa: F811
+    submit(operator_client, "/dns/services", data={"mode.tiktok": "detect", "mode.steam": "block"})
+    now = int(time.time())
+    catalogue.dns_log_path.write_text(
+        _line(now, "info: tiktok.com. inform 192.168.1.9@4000 www.tiktok.com. A IN")
+        + _line(now, "reply: 192.168.1.9 www.tiktok.com. A IN NOERROR 0.020000 0 76")
+        + _line(now, "info: steampowered.com. always_nxdomain 192.168.1.9@4001 store.steampowered.com. A IN")
+        + _line(now, "reply: 192.168.1.9 store.steampowered.com. A IN NXDOMAIN 0.000000 1 40")
+        + _query(now, "192.168.1.9", "example.com")
+    )
+    page = operator_client.get("/dns/queries").text
+    assert 'name="category"' in page and "Social networks" in page and "Gaming" in page
+    table = operator_client.get("/dns/queries/table").text
+    assert ">TikTok<" in table and ">Steam<" in table
+    gaming = operator_client.get("/dns/queries/table?category=gaming").text
+    assert "store.steampowered.com" in gaming and "www.tiktok.com" not in gaming and "example.com" not in gaming
+    social = operator_client.get("/dns/queries/table?category=social_network").text
+    assert "www.tiktok.com" in social and "store.steampowered.com" not in social
+
+
+def test_overview_lists_top_services_and_categories(catalogue, operator_client, commands):  # noqa: F811
+    submit(operator_client, "/dns/services", data={"mode.tiktok": "detect", "mode.steam": "block"})
+    now = int(time.time())
+    steam = _line(now, "info: steampowered.com. always_nxdomain 192.168.1.9@4001 store.steampowered.com. A IN") + _line(
+        now, "reply: 192.168.1.9 store.steampowered.com. A IN NXDOMAIN 0.000000 1 40"
+    )
+    tiktok = _line(now, "info: tiktok.com. inform 192.168.1.9@4000 www.tiktok.com. A IN") + _line(
+        now, "reply: 192.168.1.9 www.tiktok.com. A IN NOERROR 0.020000 0 76"
+    )
+    catalogue.dns_log_path.write_text(steam * 3 + tiktok)
+    page = operator_client.get("/dns?range=1h").text
+    services_box = page.split("Top services", 1)[1].split("Top categories", 1)[0]
+    assert services_box.index("Steam") < services_box.index("TikTok") and "3 blocked" in services_box
+    categories_box = page.split("Top categories", 1)[1]
+    assert categories_box.index("Gaming") < categories_box.index("Social networks")
+    assert "/dns/queries?category=gaming" in categories_box

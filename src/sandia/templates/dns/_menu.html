@@ -24,6 +24,16 @@
 {% if client %}
 <div class="px-3 py-2 text-xs text-slate-400 border-b border-slate-700 border-t font-mono">{{ client }}{% if hostname %} <span class="font-sans">{{ hostname }}</span>{% endif %}</div>
 <a href="/dns/queries?q={{ client | urlencode }}" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">{{ icon('search', 'w-4 h-4') }} {{ _("View queries from this client") }}</a>
+{% if excluded %}<div class="px-3 py-1 text-xs text-amber-400">{{ _("Excluded from filtering") }}</div>{% endif %}
+{% if user.role in ('admin', 'operator') %}
+  {% if not excluded %}
+  <form method="post" action="/dns/exclude/quick">{{ csrf_input() }}<input type="hidden" name="action" value="exclude"><input type="hidden" name="client" value="{{ client }}">
+    <button type="submit" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700">{{ icon('power', 'w-4 h-4') }} {{ _("Exclude from filtering") }}</button></form>
+  {% elif exact_exclusion %}
+  <form method="post" action="/dns/exclude/quick">{{ csrf_input() }}<input type="hidden" name="action" value="include"><input type="hidden" name="client" value="{{ client }}">
+    <button type="submit" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700">{{ icon('block', 'w-4 h-4') }} {{ _("Filter this client again") }}</button></form>
+  {% endif %}
+{% endif %}
 {% if lease and lease.mac %}<a href="/devices/{{ lease.mac | urlencode }}" class="flex items-center gap-2 px-3 py-2 hover:bg-slate-700">{{ icon('devices', 'w-4 h-4') }} {{ _("Open device") }}</a>{% endif %}
 <button type="button" onclick="navigator.clipboard.writeText({{ client | tojson | forceescape }})" class="flex items-center gap-2 w-full text-left px-3 py-2 hover:bg-slate-700">{{ icon('clipboard', 'w-4 h-4') }} {{ _("Copy IP address") }}</button>
 {% endif %}

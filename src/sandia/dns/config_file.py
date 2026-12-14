@@ -37,6 +37,13 @@ HEADER = "# Managed by Sandia. Edit it in the web console; other files in unboun
 BEGIN = "# sandia:begin"
 END = "# sandia:end"
 RPZ_DIR = "/var/lib/unbound"
+# With excluded clients, every filtering zone and blocklist carries this tag
+# and every client but the excluded ones gets it (access-control-tag). An
+# excluded client has an access-control entry of its own without the tag;
+# Unbound uses the most specific entry, so filtering skips it.
+FILTER_TAG = "sandia-filter"
+# Unbound's built-in access rules, made explicit so they can carry the tag.
+LOOPBACK = ("127.0.0.0/8", "::1/128")
 # Without a CA bundle Unbound cannot verify a DNS-over-TLS upstream and answers SERVFAIL.
 CA_BUNDLE = "/etc/ssl/certs/ca-certificates.crt"
 
@@ -138,6 +145,8 @@ def _parse_generated_comment(config: DnsConfig, line: str) -> None:
         domains = config.services.setdefault(service, [])
         if domain:
             domains.append(domain)
+    elif line.startswith("# exclude: "):
+        config.exclude.append(line[len("# exclude: ") :])
     elif line.startswith("# detect: "):
         service, _sep, domain = line[len("# detect: ") :].partition(" ")
         domains = config.detect.setdefault(service, [])
@@ -292,6 +301,8 @@ def validate_config(config: DnsConfig) -> None:
             raise ValueError(f"{rule!r}: {exc}") from exc
     if set(config.services) & set(config.detect):
         raise ValueError(f"a service cannot be blocked and detected: {', '.join(sorted(set(config.services) & set(config.detect)))}")
+    for entry in config.exclude:
+        covering_action(config, entry)
     for service, domains in [*config.services.items(), *config.detect.items()]:
         if not _SERVICE_RE.match(service):
             raise ValueError(f"{service!r} is not a service id")
@@ -347,6 +358,42 @@ def validate_config(config: DnsConfig) -> None:
             raise ValueError(f"blocklist zone name: {exc}") from exc
         if zone != blocklist.name or not _URL_RE.match(blocklist.url):
             raise ValueError(f"blocklist {blocklist.name!r}: needs a lowercase zone name and an http(s) URL")
+
+
+def covering_action(config: DnsConfig, entry: str) -> str:
+    """The access action of the most specific access rule that covers an
+    excluded client - its own entry gets the same action. Raises ValueError
+    for an entry that is not an address or network, or that may not use
+    this resolver at all."""
+    try:
+        network = ipaddress.ip_network(entry, strict=False)
+    except ValueError as exc:
+        raise ValueError(f"{entry!r} is not an IP address or a network such as 192.168.1.0/24") from exc
+    rules = [(ipaddress.ip_network(subnet, strict=False), action) for subnet, action in config.access]
+    rules += [(ipaddress.ip_network(loop), "allow") for loop in LOOPBACK if loop not in {str(n) for n, _a in rules}]
+    covering = [
+        (subnet.prefixlen, action)
+        for subnet, action in rules
+        if subnet.version == network.version and network.subnet_of(subnet)
+    ]
+    if not covering or not max(covering)[1].startswith("allow"):
+        raise ValueError(f"{entry} is not allowed to use this resolver, so there is nothing to exclude it from")
+    return max(covering)[1]
+
+
+def _exclusion_lines(config: DnsConfig) -> list[str]:
+    excluded = {str(ipaddress.ip_network(e, strict=False)) for e in config.exclude}
+    subnets = {str(ipaddress.ip_network(subnet, strict=False)) for subnet, _a in config.access}
+    out = [f'define-tag: "{FILTER_TAG}"']
+    for subnet, _action in config.access:
+        if str(ipaddress.ip_network(subnet, strict=False)) not in excluded:
+            out.append(f'access-control-tag: {subnet} "{FILTER_TAG}"')
+    for loop in LOOPBACK:
+        if loop not in subnets and loop not in excluded:
+            out += [f"access-control: {loop} allow", f'access-control-tag: {loop} "{FILTER_TAG}"']
+    for entry in sorted(excluded - subnets):
+        out.append(f"access-control: {entry} {covering_action(config, entry)}")
+    return out
 
 
 def detect_zones(config: DnsConfig) -> list[str]:
@@ -422,6 +469,10 @@ def render_dns_config(config: DnsConfig) -> str:
             add(f"  # service: {service}")
         for domain in domains:
             add(f"  # service: {service} {domain}")
+    for entry in config.exclude:
+        add(f"  # exclude: {entry}")
+    if config.exclude:
+        out.extend(f"  {line}" for line in _exclusion_lines(config))
     for service, domains in sorted(config.detect.items()):
         if not domains:
             add(f"  # detect: {service}")
@@ -429,6 +480,8 @@ def render_dns_config(config: DnsConfig) -> str:
             add(f"  # detect: {service} {domain}")
     for line in unbound_lines(config.enforced_rules, config.block_mode):
         add(f"  {line}")
+        if config.exclude and line.startswith("local-zone:"):
+            add(f'  local-zone-tag: "{line.split(chr(34))[1]}" "{FILTER_TAG}"')
     for domain in detect_zones(config):
         add(f'  local-zone: "{domain}." inform')
     for zone in sorted(wildcards_of(config)):
@@ -471,6 +524,8 @@ def render_dns_config(config: DnsConfig) -> str:
             add(f'  url: "{blocklist.url}"')
             add(f'  zonefile: "{RPZ_DIR}/sandia-rpz-{blocklist.name}.zone"')
         add("  rpz-log: yes")
+        if config.exclude:
+            add(f'  tags: "{FILTER_TAG}"')
         add(f'  rpz-log-name: "{blocklist.slug}"')
     if config.extra_clauses:
         out.extend(["", config.extra_clauses])
@@ -480,7 +535,7 @@ def render_dns_config(config: DnsConfig) -> str:
 def needs_restart(old_text: str, new_text: str) -> bool:
     """Whether loading new_text takes a restart instead of `reload_keep_cache`.
     Only what was checked to take effect on a reload is exempt: rules,
-    blocked and detected services, records, the block mode and the upstream addresses. Anything else
+    blocked and detected services, excluded clients, records, the block mode and the upstream addresses. Anything else
     (listeners, TLS, cache sizes, modules, hand-written settings) restarts -
     for instance Unbound does not re-read its CA bundle on a reload."""
     if not old_text.strip():
@@ -496,6 +551,7 @@ def needs_restart(old_text: str, new_text: str) -> bool:
             rules=[],
             services={},
             detect={},
+            exclude=[],
             records=[],
             block_mode="nxdomain",
             upstreams=[Upstream("", u.tls_name and "tls") for u in config.upstreams[:1]],

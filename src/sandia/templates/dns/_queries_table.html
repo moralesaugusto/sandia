@@ -25,6 +25,7 @@
     <th class="text-left px-4 py-2">{{ _("MAC address") }}</th>
     <th class="text-left px-4 py-2">{{ _("Vendor") }}</th>
     <th class="text-left px-4 py-2">{{ _("Answer") }}</th>
+    <th class="text-left px-4 py-2">{{ _("Service") }}</th>
     <th class="text-right px-4 py-2">{{ _("Time (ms)") }}</th>
   </tr></thead>
   <tbody class="divide-y divide-slate-800">
@@ -40,13 +41,15 @@
       <td class="px-4 py-2 whitespace-nowrap">
         {% if q.blocked_by %}<span class="px-2 py-0.5 rounded-full text-xs bg-red-950 text-red-400" title="{{ q.action }}: {{ q.blocked_by }}">{{ _("Blocked") }}</span>
         {% else %}<span class="px-2 py-0.5 rounded-full text-xs {% if q.rcode == 'NOERROR' %}bg-emerald-950 text-emerald-400{% elif q.rcode in ('SERVFAIL', 'REFUSED') %}bg-red-950 text-red-400{% else %}bg-slate-800 text-slate-300{% endif %}">{{ q.rcode }}</span>{% endif %}
-        {% if q.detected_by %}<span class="px-2 py-0.5 rounded-full text-xs bg-amber-950 text-amber-400" title="{{ _('Detected service {name}', name=detected_names.get(q.detected_by, q.detected_by)) }}">{{ _("Detected") }}</span>{% endif %}
+        {% if q.detected_by %}<span class="px-2 py-0.5 rounded-full text-xs bg-amber-950 text-amber-400" title="{{ _('Detected service {name}', name=labels.get(q.detected_by, (q.detected_by, ''))[0]) }}">{{ _("Detected") }}</span>{% endif %}
         {% if q.cached %}<span class="text-xs text-slate-500 ml-1">{{ _("cache") }}</span>{% endif %}
       </td>
+      {% set label = labels.get(q.blocked_by or q.detected_by or '') %}
+      <td class="px-4 py-2 text-xs whitespace-nowrap">{% if label %}<span class="text-slate-200">{{ label[0] }}</span><span class="block text-slate-500">{{ _(group_titles[label[1] or 'other']) }}</span>{% else %}<span class="text-slate-600">-</span>{% endif %}</td>
       <td class="px-4 py-2 text-right text-slate-500 font-mono text-xs">{{ "%.1f" % (q.seconds * 1000) }}</td>
     </tr>
     {% else %}
-    <tr><td colspan="8" class="px-4 py-6 text-center text-slate-500"><span class="inline-flex items-center gap-2">{{ icon('inbox', 'w-5 h-5 text-slate-600') }} {{ _("No matching queries.") }}</span></td></tr>
+    <tr><td colspan="9" class="px-4 py-6 text-center text-slate-500"><span class="inline-flex items-center gap-2">{{ icon('inbox', 'w-5 h-5 text-slate-600') }} {{ _("No matching queries.") }}</span></td></tr>
     {% endfor %}
   </tbody>
 </table>

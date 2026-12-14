@@ -97,6 +97,9 @@ class DnsConfig:
     # Services in detect mode: answered as usual, each query marked in the
     # query log (an `inform` local zone). Same shape as services.
     detect: dict[str, list[str]] = field(default_factory=dict)
+    # Client addresses or networks no filtering applies to: custom rules,
+    # blocked services and blocklists skip them (Unbound tags, config_file.py).
+    exclude: list[str] = field(default_factory=list)
     records: list[Record] = field(default_factory=list)
     blocklists: list[Blocklist] = field(
         default_factory=lambda: [Blocklist(slug + ZONE_SUFFIX, "", managed=True, enabled=False) for slug in DEFAULT_LISTS]

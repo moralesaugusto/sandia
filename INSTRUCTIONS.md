@@ -450,7 +450,8 @@ back, like DHCP changes. Backups are on the Backups page.
   not the journal; Sandia reads it every few seconds into its query
   database (`dns-queries.db` in the data directory) and keeps queries as
   long as statistics. DNS Settings sets that period, the size at which the
-  log file is rotated (10 to 500 MB; one old file, `.1`, is kept) and clears
+  log file is rotated (any size from 1 MB to 2 GB, 50 MB by default; one
+  old file, `.1`, is kept) and clears
   the database. An install from before 1.7.2 that still logs to the journal
   is offered the move on the Query Log page. Right-click a domain to
   block, allow or flush it; a client links to its device.
@@ -460,11 +461,18 @@ back, like DHCP changes. Backups are on the Backups page.
   `||example.org^$dnsrewrite=192.0.2.1`, hosts-style lines. Anything else is
   rejected with a reason. Allow rules override block rules written here,
   not blocklists.
+- **Clients excluded from filtering** (Rules tab, or right-click a client):
+  addresses or networks that custom rules, blocked services and blocklists
+  do not apply to; local records and detection still do. Unbound tags do
+  the work: filtering carries a tag every other client has. An entry must
+  be a client the access rules allow.
 - **Blocked Services**: Off, Detect or Block for whole services (TikTok,
   Steam, Netflix...) or a whole category, like AdGuard Home. Detect answers
   as usual and marks the service's queries in the Query Log (filter
   "Detected services") and on the Overview; a name that is also blocked
-  stays blocked. "Download the service
+  stays blocked. The Query Log names the service and category that matched
+  each query and filters by category; the Overview lists the top services
+  and categories in its range. Only services in use are named. "Download the service
   list" fetches AdGuard's public list (HostlistsRegistry, GPL-3.0); Sandia
   does not ship it. Only plain-domain rules are used, the rest are counted
   as skipped on each service. Saving goes through Review. A custom

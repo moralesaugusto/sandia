@@ -154,9 +154,9 @@
     </form>
     <form method="post" action="/dns/log/rotate" class="flex items-end gap-3" title="{{ _('Once the log file reaches this size and has been read, it is renamed with .1 (replacing the previous one) and Unbound starts a new file.') }}">{{ csrf_input() }}
       <div><label class="block text-sm text-slate-400 mb-1">{{ _("Rotate the log file at") }}</label>
-        <select name="mb" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm">
-          {% for mb in rotate_choices %}<option value="{{ mb }}" {% if mb == rotate_mb %}selected{% endif %}>{{ mb }} MB</option>{% endfor %}
-        </select></div>
+        <span class="flex items-center gap-2"><input type="number" name="mb" value="{{ rotate_mb }}" min="1" max="{{ rotate_max }}" step="1" required list="rotate-presets" class="w-28 rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm"> <span class="text-sm text-slate-400">MB</span></span>
+        <datalist id="rotate-presets">{% for mb in rotate_presets %}<option value="{{ mb }}"></option>{% endfor %}</datalist>
+        <p class="text-xs text-slate-500 mt-1">{{ _("1 to {max} MB, 50 by default.", max=rotate_max) }}</p></div>
       <button class="bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ _("Save") }}</button>
     </form>
     <form method="post" action="/dns/log/clear" onsubmit="return confirm({{ _('Delete every stored query? This cannot be undone.') | tojson | forceescape }});">{{ csrf_input() }}<input type="hidden" name="back" value="/dns/settings">

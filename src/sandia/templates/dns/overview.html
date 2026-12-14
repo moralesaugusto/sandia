@@ -111,6 +111,34 @@
   {{ toplist("block", "pink", _("Top blocked domains"), top_blocked, "name", _("Nothing blocked in the log.")) }}
   {{ toplist("devices", "emerald", _("Top clients"), top_clients, "client", _("No queries in the log.")) }}
 </div>
+{% if services_on %}
+<div class="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    {{ heading("block", "pink", _("Top services"), "mb-2") }}
+    <table class="w-full text-sm"><tbody class="divide-y divide-slate-800">
+      {% for name, cat, count, blocked in top_services %}
+      <tr><td class="py-1.5 pr-2">{{ name }} <span class="text-xs text-slate-500">{{ _(group_titles[cat]) }}</span></td>
+        <td class="py-1.5 text-right text-xs text-slate-500">{% if blocked %}{{ _("{n} blocked", n=blocked) }}{% endif %}</td>
+        <td class="py-1.5 pl-4 text-right text-slate-400 w-20">{{ count }}</td></tr>
+      {% else %}
+      <tr><td class="py-3 text-slate-500">{{ _("No queries to blocked or detected services in this range.") }}</td></tr>
+      {% endfor %}
+    </tbody></table>
+  </div>
+  <div class="bg-slate-900 border border-slate-800 rounded-xl p-4">
+    {{ heading("tag", "sky", _("Top categories"), "mb-2") }}
+    <table class="w-full text-sm"><tbody class="divide-y divide-slate-800">
+      {% for cat, count, blocked in top_categories %}
+      <tr><td class="py-1.5 pr-2"><a href="/dns/queries?category={{ cat | urlencode }}" class="hover:text-emerald-400">{{ _(group_titles[cat]) }}</a></td>
+        <td class="py-1.5 text-right text-xs text-slate-500">{% if blocked %}{{ _("{n} blocked", n=blocked) }}{% endif %}</td>
+        <td class="py-1.5 pl-4 text-right text-slate-400 w-20">{{ count }}</td></tr>
+      {% else %}
+      <tr><td class="py-3 text-slate-500">{{ _("No queries to blocked or detected services in this range.") }}</td></tr>
+      {% endfor %}
+    </tbody></table>
+  </div>
+</div>
+{% endif %}
 {% if detect_on or top_detected %}
 <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-4">
   <div class="flex items-center gap-2 mb-2">{{ heading("search", "amber", _("Detected services")) }}
