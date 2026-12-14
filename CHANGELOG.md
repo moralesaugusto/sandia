@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 1.7.0
 
 ### Fixed
 - Switching blocked services on or off restarted Unbound, emptying its cache, although a reload is enough; it now reloads and keeps the cache, as custom rules do. Checked on a real Unbound 1.26.2.
