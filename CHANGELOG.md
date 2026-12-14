@@ -4,12 +4,16 @@ All notable changes to this project are documented here.
 
 ## Unreleased
 
+### Added
+- Blocked Services can update the service list automatically (every 6 or 12 hours, daily or weekly) and apply the new domains of the blocked services, logged in the Audit Log. It waits while a change can still be rolled back.
+
 ### Fixed
 - A malformed service list download (wrong shape, or a service with no rule list) failed with a server error; it is now refused with a message and the old list is kept.
 - The rule tester and the query log menu failed for a name blocked by a service when the saved service list could not be read; they now name the service by its id.
 - The AI snapshot left out the Unbound line of a custom rule when a blocked service covers the same name.
 
 ### Changed
+- DNS Overview: the range now applies to the Queries, Cache hit ratio, Blocked and Answer time tiles and to the top lists, not only to the graph; the range buttons sit above the tiles. Before, those tiles counted since Unbound started or over the whole log whatever range was selected.
 - Blocked Services says when the service list has changed since the blocked services were applied, so their new domains can be applied.
 
 ## 1.7.0

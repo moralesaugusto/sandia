@@ -52,24 +52,26 @@
 {% if config_error %}<div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ config_error }}</div>{% endif %}
 {% if stats_error %}<div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("Statistics are unavailable: {error}", error=stats_error) }}</div>{% endif %}
 
-{% if summary %}
+<div class="flex items-center gap-2 mb-2 text-xs">
+  <span class="text-slate-500">{{ _("Range") }}</span>
+  {% for r in ranges %}<a href="/dns?range={{ r }}" class="px-2 py-1 rounded-md {% if r == range %}bg-slate-700 text-slate-100{% else %}text-slate-400 hover:text-slate-100{% endif %}">{{ r }}</a>{% endfor %}
+</div>
 <div class="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3 mb-4">
-  {{ tile(_("Queries"), summary.queries, _("since Unbound started"), "search") }}
-  {{ tile(_("Cache hit ratio"), ("%.0f%%" % (summary.hit_ratio * 100)) if summary.hit_ratio is not none else "-", _("{hits} hits, {misses} misses", hits=summary.cache_hits, misses=summary.cache_misses), "database") }}
-  {{ tile(_("Blocked"), blocked_total, _("in the last {n} logged queries", n=window), "block") }}
+  {{ tile(_("Queries"), range_queries, _("in the last {range}", range=range), "search") }}
+  {{ tile(_("Cache hit ratio"), ("%.0f%%" % (hits / (hits + misses) * 100)) if hits + misses else "-", _("{hits} hits, {misses} misses", hits=hits, misses=misses), "database") }}
+  {{ tile(_("Blocked"), blocked_total, _("of {n} logged queries in this range", n=window), "block") }}
   {% if answer %}{{ tile(_("Answer time"), "%.0f ms" % answer.average_ms, _("average, p95 {p95} ms; cached {cached}, not cached {uncached}", p95="%.0f" % answer.p95_ms, cached=("%.0f ms" % answer.cached_ms) if answer.cached_ms is not none else "-", uncached=("%.0f ms" % answer.uncached_ms) if answer.uncached_ms is not none else "-"), "gauge") }}{% else %}{{ tile(_("Answer time"), "-", _("no answered queries in this range"), "gauge") }}{% endif %}
+  {% if summary %}
   {{ tile(_("Recursion time"), ("%.0f ms" % summary.recursion_ms) if summary.recursion_ms else "-", _("average, cache misses"), "refresh") }}
   {{ tile(_("Encrypted"), summary.tls_queries + summary.https_queries, _("{tls} DoT, {https} DoH", tls=summary.tls_queries, https=summary.https_queries), "key") }}
   {{ tile(_("DNSSEC"), summary.secure, _("validated answers, {bogus} bogus", bogus=summary.bogus), "check") }}
+  {% endif %}
 </div>
-{% endif %}
+{% if summary %}<p class="text-xs text-slate-500 -mt-2 mb-4">{{ _("Recursion time, Encrypted and DNSSEC count since Unbound started.") }}</p>{% endif %}
 
 <div class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-4">
   <div class="flex items-center gap-2 mb-2">
     {{ heading("chart", "sky", _("Queries over time")) }}
-    <div class="ml-auto flex gap-1 text-xs">
-      {% for r in ranges %}<a href="/dns?range={{ r }}" class="px-2 py-1 rounded-md {% if r == range %}bg-slate-700 text-slate-100{% else %}text-slate-400 hover:text-slate-100{% endif %}">{{ r }}</a>{% endfor %}
-    </div>
   </div>
   {% if peak %}
   {% set parts = [("allowed", _("Allowed"), "emerald-400", "fill-emerald-400", "bg-emerald-400"), ("cached", _("Cached"), "sky-400", "fill-sky-400", "bg-sky-400"), ("nxdomain", _("NXDOMAIN"), "amber-400", "fill-amber-400", "bg-amber-400"), ("blocked", _("Blocked"), "pink-400", "fill-pink-400", "bg-pink-400"), ("failed", _("Failed"), "red-400", "fill-red-400", "bg-red-400")] %}
@@ -114,10 +116,10 @@
 {% endif %}
 {% if log_unavailable %}
 <div class="rounded-md px-3 py-2 mb-4 text-sm bg-slate-900 text-slate-400 border border-slate-800">{{ log_unavailable }}</div>
-{% elif not window %}
+{% elif not logged %}
 <div class="rounded-md px-3 py-2 mb-4 text-sm bg-slate-900 text-slate-400 border border-slate-800">{{ _("The log has no queries. Turn on query logging in DNS Settings to see top lists and the query log.") }}</div>
 {% else %}
-<p class="text-xs text-slate-500 mb-4">{{ _("Top lists cover the last {n} logged queries (since {since}).", n=window, since=window_start) }}</p>
+<p class="text-xs text-slate-500 mb-4">{% if window %}{{ _("Top lists cover the {n} logged queries in this range (since {since}).", n=window, since=window_start) }}{% else %}{{ _("No logged queries in this range.") }}{% endif %}</p>
 {% endif %}
 
 {% if summary %}

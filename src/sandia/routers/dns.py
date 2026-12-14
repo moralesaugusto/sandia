@@ -180,7 +180,7 @@ async def overview(
     except UnboundControlError as exc:
         stats_error = str(exc)
     queries, log_unavailable = await asyncio.to_thread(load_dns_queries, settings)
-    blocked = [q for q in queries if q.blocked_by]
+    logged = len(queries)
     try:
         config = _load(settings)
         config_error = None
@@ -190,6 +190,16 @@ async def overview(
     series = log_history(queries, since) if range == "1h" else history(session, since)
     peak = max((b["queries"] for b in series), default=0)
     totals = {part: sum(b[part] for b in series) for part in SEGMENTS}
+    # Tiles and top lists follow the range: counts from the sampled counters
+    # (the log for 1h, as the graph), the rest from the log within the range.
+    queries = [q for q in queries if q.epoch >= since]
+    blocked = [q for q in queries if q.blocked_by]
+    if range == "1h":
+        answered = [q for q in queries if not q.blocked_by]
+        hits = sum(1 for q in answered if q.cached)
+        misses = len(answered) - hits
+    else:
+        hits, misses = sum(b["cachehits"] for b in series), sum(b["cachemiss"] for b in series)
     return render(
         request,
         "dns/overview.html",
@@ -203,9 +213,13 @@ async def overview(
         peak=peak,
         totals=totals,
         answer=speed.answer_times(queries, since),
+        range_queries=sum(b["queries"] for b in series),
+        hits=hits,
+        misses=misses,
         range=range,
         ranges=list(RANGES),
         log_unavailable=log_unavailable,
+        logged=logged,
         window=len(queries),
         window_start=queries[0].timestamp if queries else "",
         blocked_total=len(blocked),
@@ -672,7 +686,7 @@ async def services_page(
         if sid not in known
     ]
     groups["other"] += gone
-    stale = any(sid in known and known[sid].domains != domains for sid, domains in config.services.items())
+    stale = services.with_current_domains(config.services, catalogue) != config.services
     return render(
         request,
         "dns/services.html",
@@ -682,6 +696,8 @@ async def services_page(
         blocked=set(config.services),
         gone={s.id for s in gone},
         stale=stale,
+        schedule=services.load_schedule(settings),
+        schedules=list(lists.SCHEDULES),
         fetched=_when(catalogue.fetched) if catalogue else "",
         error=error,
         source=services.CATALOGUE_URL,
@@ -703,6 +719,23 @@ async def services_catalogue(
         return RedirectResponse("/dns/services", status_code=303)
     log_action(session, request, user, "dns_services_catalogue", f"{len(catalogue.services)} services")
     set_flash(request, _("Service list updated: {n} services.", n=len(catalogue.services)))
+    return RedirectResponse("/dns/services", status_code=303)
+
+
+@router.post("/services/schedule")
+async def services_schedule(
+    request: Request,
+    schedule: str = Form(...),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    if schedule not in lists.SCHEDULES:
+        set_flash(request, _("Unknown schedule."), kind="error")
+        return RedirectResponse("/dns/services", status_code=303)
+    services.save_schedule(settings, schedule)
+    log_action(session, request, user, "dns_services_schedule", schedule)
+    set_flash(request, _("Update schedule saved."))
     return RedirectResponse("/dns/services", status_code=303)
 
 

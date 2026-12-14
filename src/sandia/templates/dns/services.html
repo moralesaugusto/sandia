@@ -14,6 +14,13 @@
   {% if can_edit %}
   <form method="post" action="/dns/services/catalogue">{{ csrf_input() }}
     <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 font-medium rounded-lg px-3 py-2">{{ icon('refresh', 'w-4 h-4') }} {{ _("Update the service list") if fetched else _("Download the service list") }}</button></form>
+  <form method="post" action="/dns/services/schedule" class="flex items-center gap-2" title="{{ _('Downloads the service list on this schedule and applies the new domains of the blocked services, unless a change can still be rolled back.') }}">{{ csrf_input() }}
+    <label class="text-slate-400" for="services-schedule">{{ _("Update automatically") }}</label>
+    <select id="services-schedule" name="schedule" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2" onchange="this.form.submit()">
+      {% for s in schedules %}<option value="{{ s }}" {% if s == schedule %}selected{% endif %}>{{ {'off': _('Never'), '6h': _('Every 6 hours'), '12h': _('Every 12 hours'), 'daily': _('Daily'), 'weekly': _('Weekly')}[s] }}</option>{% endfor %}
+    </select>
+    <noscript><button class="bg-slate-700 text-slate-100 rounded-lg px-3 py-2">{{ _("Save") }}</button></noscript>
+  </form>
   {% endif %}
   <span class="text-slate-500">{% if fetched %}{{ _("Service list from {when}.", when=fetched) }}{% else %}{{ _("Not downloaded yet.") }}{% endif %} <a href="{{ source }}" class="hover:underline break-all" rel="noreferrer">{{ source }}</a></span>
 </div>

@@ -442,7 +442,9 @@ back, like DHCP changes. Backups are on the Backups page.
 
 - **Overview**: live counters (from `unbound-control`), a history graph
   (sampled once a minute), top queried/blocked domains and clients, and a
-  health check. Top lists cover the logged window and say so.
+  health check. The range (1h to 90d) applies to the graph, the queries,
+  cache hit ratio, blocked and answer time tiles and the top lists;
+  recursion time, encrypted and DNSSEC count since Unbound started.
 - **Query Log**: needs query logging, which is on by default and writes
   every query to the journal (a privacy cost). Right-click a domain to
   block, allow or flush it; a client links to its device.
@@ -455,7 +457,10 @@ back, like DHCP changes. Backups are on the Backups page.
   list" fetches AdGuard's public list (HostlistsRegistry, GPL-3.0); Sandia
   does not ship it. Only plain-domain rules are used, the rest are counted
   as skipped on each service. Saving goes through Review. A custom
-  `@@||name^` rule lets one name of a blocked service through.
+  `@@||name^` rule lets one name of a blocked service through. "Update
+  automatically" downloads the list on a schedule and applies the new
+  domains of the blocked services without review (logged in the Audit
+  Log), except while a change can still be rolled back.
 - **Blocklists**: add AdGuard filter lists or hosts files by address (for
   example `https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt`).
   Sandia downloads and converts them (`||domain^`, `@@||domain^`, hosts

@@ -1045,3 +1045,23 @@ def test_the_journal_is_read_once_for_every_page_within_a_few_seconds(dns_settin
     monkeypatch.setattr(querylog, "REUSE_SECONDS", 0)
     viewer_client.get("/dns")
     assert len(reads) == 3  # and the log is read again once the shared read is old
+
+
+def test_overview_tiles_and_top_lists_follow_the_range(dns_settings, viewer_client, app):
+    import time
+
+    from sandia.models import DnsStatSample
+
+    # Counters sampled 5 days ago and in the last few hours; the log fixture is two days old.
+    now = int(time.time())
+    samples = ((now - 5 * 86400, 0, 0), (now - 5 * 86400 + 60, 1000, 900), (now - 7200, 1000, 900), (now - 3600, 1100, 940))
+    with Session(app.state.engine) as session:
+        for ts, queries, hits in samples:
+            session.add(DnsStatSample(ts=ts, up=ts - samples[0][0] + 1, queries=queries, cachehits=hits, cachemiss=queries - hits, noerror=queries, nxdomain=0, servfail=0, refused=0))
+        session.commit()
+    day = viewer_client.get("/dns?range=24h").text
+    week = viewer_client.get("/dns?range=7d").text
+    assert "in the last 24h" in day and "40 hits, 60 misses" in day
+    assert "in the last 7d" in week and "940 hits, 160 misses" in week
+    assert "No logged queries in this range." in day and "No logged queries in this range." not in week
+    assert "Turn on query logging" not in day  # the log has queries, just not in this range

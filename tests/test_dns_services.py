@@ -179,3 +179,82 @@ def test_rule_tester_survives_a_hand_written_rule_with_extra_spaces(catalogue, o
 
 def test_sidebar_search_finds_blocked_services(catalogue, operator_client):
     assert 'href="/dns/services"' in operator_client.get("/search/suggest", params={"q": "gaming"}).text
+
+
+def test_viewer_cannot_change_the_update_schedule(catalogue, viewer_client):
+    assert viewer_client.post("/dns/services/schedule", data={"schedule": "daily"}).status_code == 403
+
+
+def test_update_schedule_is_saved(catalogue, operator_client):
+    submit(operator_client, "/dns/services/schedule", data={"schedule": "nope"})
+    assert services.load_schedule(catalogue) == "off"
+    submit(operator_client, "/dns/services/schedule", data={"schedule": "daily"})
+    assert services.load_schedule(catalogue) == "daily"
+    assert '<option value="daily" selected>' in operator_client.get("/dns/services").text
+
+
+@pytest.fixture
+def scheduled(catalogue, monkeypatch, app):
+    """A daily schedule, a list downloaded two days ago, and TikTok blocked with an old domain list."""
+    import os
+    import time
+
+    monkeypatch.setattr(services, "_last_try", 0.0)
+    monkeypatch.setattr(services, "_failed_text", "")
+    body = (FIXTURES / "sample_services.json").read_bytes()
+    real = httpx.AsyncClient
+
+    def fake_client(**kwargs):
+        return real(transport=httpx.MockTransport(lambda request: httpx.Response(200, content=body)), **kwargs)
+
+    monkeypatch.setattr(services.httpx, "AsyncClient", fake_client)
+    services.save_schedule(catalogue, "daily")
+    old = time.time() - 2 * 86400
+    os.utime(catalogue.data_dir / "dns-services.json", (old, old))
+    config = _live(catalogue)
+    config.services = {"tiktok": ["tiktok.com"]}
+    catalogue.unbound_conf_path.write_text(render_dns_config(config))
+    return app.state.engine
+
+
+def test_scheduled_update_downloads_and_applies_new_domains(catalogue, scheduled, commands):  # noqa: F811
+    import asyncio
+    import time
+
+    asyncio.run(services.update_if_due(catalogue, scheduled))
+    assert time.time() - (catalogue.data_dir / "dns-services.json").stat().st_mtime < 60
+    assert _live(catalogue).services["tiktok"] == services.load_catalogue(catalogue).by_id()["tiktok"].domains
+    with Session(scheduled) as session:
+        actions = {(a.action, a.success) for a in session.exec(select(AuditLog))}
+    assert ("dns_services_catalogue", True) in actions and ("dns_blocked_services_update", True) in actions
+
+
+def test_scheduled_update_waits_while_a_change_can_be_rolled_back(catalogue, scheduled, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(services, "rollback_offer", lambda settings, target: object())
+    asyncio.run(services.update_if_due(catalogue, scheduled))
+    assert _live(catalogue).services == {"tiktok": ["tiktok.com"]}
+
+
+def test_no_scheduled_update_when_off(catalogue, scheduled):
+    import asyncio
+
+    services.save_schedule(catalogue, "off")
+    asyncio.run(services.update_if_due(catalogue, scheduled))
+    assert _live(catalogue).services == {"tiktok": ["tiktok.com"]}
+
+
+def test_scheduled_task_survives_an_unreadable_list(catalogue, scheduled, monkeypatch):
+    import asyncio
+
+    (catalogue.data_dir / "dns-services.json").write_text("broken")
+    services.save_schedule(catalogue, "weekly")
+    monkeypatch.setattr(services, "_last_try", 9e18)  # not due: the broken file is read as it is
+
+    async def stop(seconds):
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(services.asyncio, "sleep", stop)
+    with pytest.raises(asyncio.CancelledError):  # reached the sleep: the error was logged, not raised
+        asyncio.run(services.update_forever(catalogue, scheduled))

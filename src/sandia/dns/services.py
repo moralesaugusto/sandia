@@ -11,18 +11,30 @@ than in AdGuard Home, and the page says so."""
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+import logging
 import os
 import re
 import time
 from dataclasses import dataclass, field
 
 import httpx
+from sqlmodel import Session
 
 from ..config import Settings
+from ..dhcpd.apply import apply_new_config, config_lock
+from ..dhcpd.parser import ParseError
 from ..i18n import N_
+from ..models import AuditLog
+from ..rollback_window import rollback_offer
+from .config_file import parse_dns_config, render_dns_config
+from .lists import CHECK_EVERY, SCHEDULES
 from .rules import RuleError, domain_name
+from .target import dns_target
+
+log = logging.getLogger(__name__)
 
 CATALOGUE_URL = "https://adguardteam.github.io/HostlistsRegistry/assets/services.json"
 MAX_BYTES = 8 * 1024 * 1024
@@ -161,3 +173,82 @@ async def download(settings: Settings) -> Catalogue:
     temp.write_text(text)
     os.replace(temp, path)
     return Catalogue(services, time.time())
+
+
+def with_current_domains(blocked: dict[str, list[str]], catalogue: Catalogue | None) -> dict[str, list[str]]:
+    """The blocked services with the catalogue's current domains; a service
+    the catalogue no longer lists keeps what it blocked."""
+    known = catalogue.by_id() if catalogue else {}
+    return {sid: known[sid].domains if sid in known else domains for sid, domains in blocked.items()}
+
+
+# Automatic updates: download the list on a schedule, then apply the new
+# domains of the blocked services through the usual pipeline.
+
+def _schedule_path(settings: Settings):
+    return settings.data_dir / "dns-services-schedule"
+
+
+def load_schedule(settings: Settings) -> str:
+    try:
+        schedule = _schedule_path(settings).read_text().strip()
+    except FileNotFoundError:
+        return "off"
+    return schedule if schedule in SCHEDULES else "off"
+
+
+def save_schedule(settings: Settings, schedule: str) -> None:
+    path = _schedule_path(settings)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(schedule)
+
+
+_last_try = 0.0  # a failed download waits a whole interval before the next try
+_failed_text = ""  # a config Unbound refused is not tried again
+
+
+def _audit(engine, action: str, detail: str, success: bool) -> None:
+    with Session(engine) as session:
+        session.add(AuditLog(username="system", action=action, detail=detail[:500], success=success, ip_address="local"))
+        session.commit()
+
+
+async def update_if_due(settings: Settings, engine) -> None:
+    global _last_try, _failed_text
+    every = SCHEDULES[load_schedule(settings)]
+    if not every:
+        return
+    path, now = _path(settings), time.time()
+    if now - max(path.stat().st_mtime if path.exists() else 0, _last_try) >= every:
+        _last_try = now
+        try:
+            catalogue = await download(settings)
+        except CatalogueError as exc:
+            _audit(engine, "dns_services_catalogue_failed", f"scheduled update: {exc}", False)
+            return
+        _audit(engine, "dns_services_catalogue", f"scheduled update: {len(catalogue.services)} services", True)
+    async with config_lock:
+        if rollback_offer(settings, "dns"):
+            return  # a change can still be rolled back; applying now would end that offer
+        target = dns_target(settings)
+        config = parse_dns_config(target.conf_path.read_text() if target.conf_path.exists() else "")
+        current = with_current_domains(config.services, load_catalogue(settings))
+        if current == config.services:
+            return
+        config.services = current
+        text = render_dns_config(config)
+        if text == _failed_text:
+            return
+        result = await apply_new_config(settings, text, target)
+    _failed_text = "" if result.ok else text
+    _audit(engine, "dns_blocked_services_update", f"new domains from the service list: {result.output}", result.ok)
+
+
+async def update_forever(settings: Settings, engine) -> None:
+    """Background task: the scheduled service list update."""
+    while True:
+        try:
+            await update_if_due(settings, engine)
+        except (OSError, ParseError, ValueError, CatalogueError) as exc:
+            log.warning("scheduled service list update skipped: %s", exc)
+        await asyncio.sleep(CHECK_EVERY)
