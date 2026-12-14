@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented here.
 
-## Unreleased
+## 1.6.4
 
 ### Added
 - Address history: "View address history" on any address in the subnet map and in the Leases context menu (and the IP links on Device 360) opens who held that address and when, from the lease records and the DHCP log, with a lookup for a given date and time. Each source says how far back it reaches; when no record covers the moment, the page says so instead of guessing.
