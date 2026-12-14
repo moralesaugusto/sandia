@@ -66,7 +66,7 @@ OPTIONS = (
     Option("num-threads", "int", "1", "Threads", "Roughly one per CPU core on a busy resolver.", PERFORMANCE, 1, 64),
     Option("outgoing-range", "int", "4096", "Outgoing ports per thread", "", PERFORMANCE, 16, 100_000),
     Option("so-reuseport", "bool", "yes", "SO_REUSEPORT", "Spreads incoming queries across threads.", PERFORMANCE),
-    Option("verbosity", "int", "1", "Verbosity (0-5)", "Higher levels flood the journal.", LOGGING, 0, 5),
+    Option("verbosity", "int", "1", "Verbosity (0-5)", "Higher levels flood the log.", LOGGING, 0, 5),
 )
 BY_KEY = {option.key: option for option in OPTIONS}
 

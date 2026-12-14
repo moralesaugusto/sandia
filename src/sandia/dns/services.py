@@ -1,5 +1,6 @@
 """Blocked services, AdGuard Home style: switch off whole web services
-(TikTok, Steam, Netflix...) or whole categories of them.
+(TikTok, Steam, Netflix...) or whole categories of them - or detect them:
+answer as usual and mark their queries in the query log.
 
 The catalogue is AdGuard's public services list (HostlistsRegistry, GPL-3.0),
 downloaded on request and kept in Sandia's data directory; Sandia does not
@@ -232,10 +233,11 @@ async def update_if_due(settings: Settings, engine) -> None:
             return  # a change can still be rolled back; applying now would end that offer
         target = dns_target(settings)
         config = parse_dns_config(target.conf_path.read_text() if target.conf_path.exists() else "")
-        current = with_current_domains(config.services, load_catalogue(settings))
-        if current == config.services:
+        catalogue = load_catalogue(settings)
+        blocked, detected = with_current_domains(config.services, catalogue), with_current_domains(config.detect, catalogue)
+        if (blocked, detected) == (config.services, config.detect):
             return
-        config.services = current
+        config.services, config.detect = blocked, detected
         text = render_dns_config(config)
         if text == _failed_text:
             return

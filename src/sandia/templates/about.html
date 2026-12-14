@@ -63,8 +63,9 @@
     (_('DNS service'), unbound.service_name, _('systemd unit')),
     (_('DNS configuration'), unbound.conf_path, _('the file Sandia manages; read live on every page')),
     (_('Control socket'), unbound.socket, _('statistics, cache flush, reload')),
-    (_('DNS queries'), unbound.log_source, _('last {n} log lines, parsed fresh each time', n='{:,}'.format(unbound.log_lines))),
-    (_('DNS history kept'), _('{n} days', n=unbound.retention_days), _('statistics samples are stored in the Sandia database; queries are not stored')),
+    (_('DNS queries'), unbound.log_source, _("Unbound's log file, read every few seconds")),
+    (_('DNS query database'), unbound.query_db, _('the queries read from the log file')),
+    (_('DNS history kept'), _('{n} days', n=unbound.retention_days), _('statistics samples and queries')),
     (_('Certificates'), unbound.tls_dir, _('encrypted DNS certificate and key')),
     (_('Blocklists'), unbound.rpz_dir, _('downloaded lists loaded by Unbound')),
   ] %}

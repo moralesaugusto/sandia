@@ -2,11 +2,11 @@
 {% block title %}{{ _("Blocked Services") }} - Sandia{% endblock %}
 {% block content %}
 {% set can_edit = user.role in ('admin', 'operator') %}
-{% set switch = "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-slate-700 transition-colors peer-checked:bg-red-600 peer-indeterminate:bg-amber-600 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 peer-disabled:opacity-50 after:content-[''] after:absolute after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4 peer-indeterminate:after:translate-x-2" %}
+{% set segment = "block px-2 py-1 text-slate-400 peer-focus-visible:ring-2 peer-focus-visible:ring-inset peer-focus-visible:ring-emerald-500 peer-disabled:opacity-60" %}
 {% include "dns/_filtering_tabs.html" %}
 <div class="mb-6">
   <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('block', 'w-5 h-5 text-slate-500') }} {{ _("Blocked Services") }}</h1>
-  <p class="text-sm text-slate-500 mt-1">{{ _("Block whole web services or whole categories for every client of this resolver. The service list is AdGuard's public list. Unbound blocks whole domain names only, so rules that use wildcards or other patterns are skipped and counted on each service: a service can be less complete than in AdGuard Home, and apps that connect by IP address are not stopped.") }}</p>
+  <p class="text-sm text-slate-500 mt-1">{{ _("Block whole web services or whole categories for every client of this resolver, or detect them: Detect answers as usual and marks their queries in the query log. The service list is AdGuard's public list. Unbound blocks whole domain names only, so rules that use wildcards or other patterns are skipped and counted on each service: a service can be less complete than in AdGuard Home, and apps that connect by IP address are not stopped.") }}</p>
 </div>
 {% if error %}
 <div class="rounded-md px-3 py-2 mb-4 text-sm bg-red-950 text-red-300 border border-red-900">{{ _("The service list cannot be read: {error}. Update it and try again.", error=error) }}</div>
@@ -25,14 +25,17 @@
   {% endif %}
   <span class="text-slate-500">{% if fetched %}{{ _("Service list from {when}.", when=fetched) }}{% else %}{{ _("Not downloaded yet.") }}{% endif %} <a href="{{ source }}" class="hover:underline break-all" rel="noreferrer">{{ source }}</a></span>
 </div>
+{% if modes and not log_queries and 'detect' in modes.values() %}
+<div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("Query logging is off in the DNS settings, so detected queries are not recorded.") }}</div>
+{% endif %}
 {% if stale %}
-<div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("The service list has changed since the blocked services were applied. Press Review and apply to use their current domains.") }}</div>
+<div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("The service list has changed since the services were applied. Press Review and apply to use their current domains.") }}</div>
 {% endif %}
 {% if groups %}
 <form method="post" action="/dns/services" id="services-form">{{ csrf_input() }}
   <div class="flex flex-wrap items-center gap-3 mb-4">
     <input type="search" id="service-filter" placeholder="{{ _('Search services') }}" class="w-64 rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
-    <span class="text-sm text-slate-400"><span id="blocked-count">{{ blocked | length }}</span> {{ _("blocked") }}</span>
+    <span class="text-sm text-slate-400" id="mode-count"></span>
     {% if can_edit %}
     <button type="submit" class="ml-auto flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-emerald-600 hover:from-pink-400 hover:to-emerald-500 text-white text-sm font-medium rounded-lg px-4 py-2">{{ icon('send', 'w-4 h-4') }} {{ _("Review and apply") }}</button>
     {% endif %}
@@ -43,21 +46,28 @@
       <div class="flex items-center gap-3 mb-3">
         <h2 class="font-semibold">{{ _(group_titles[key]) }}</h2>
         <span class="text-xs text-slate-500" data-group-count></span>
-        <label class="ml-auto flex items-center gap-2 text-sm text-slate-400 cursor-pointer">{{ _("Block the whole category") }}
-          <input type="checkbox" class="peer sr-only" data-group-toggle {% if not can_edit %}disabled{% endif %}>
-          <span class="{{ switch }}"></span></label>
+        {% if can_edit %}
+        <label class="ml-auto flex items-center gap-2 text-sm text-slate-400">{{ _("Whole category") }}
+          <select data-group-mode class="rounded-lg bg-slate-800 border border-slate-700 px-2 py-1 text-sm">
+            <option value="">-</option><option value="off">{{ _("Off") }}</option><option value="detect">{{ _("Detect") }}</option><option value="block">{{ _("Block") }}</option>
+          </select></label>
+        {% endif %}
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-2">
         {% for s in items %}
-        <label class="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 cursor-pointer hover:border-slate-700" data-service="{{ s.name | lower }} {{ s.id }}" title="{{ s.domains | join(', ') }}">
+        {% set mode = modes.get(s.id, 'off') %}
+        <div class="flex items-center gap-3 rounded-lg border border-slate-800 bg-slate-950/40 px-3 py-2 hover:border-slate-700" data-service="{{ s.name | lower }} {{ s.id }}" title="{{ s.domains | join(', ') }}">
           {% if s.icon %}<img src="{{ s.icon }}" alt="" class="w-5 h-5 shrink-0 rounded bg-white p-0.5">{% else %}<span class="w-5 h-5 shrink-0"></span>{% endif %}
           <span class="min-w-0 flex-1">
             <span class="block text-sm truncate">{{ s.name }}</span>
             <span class="block text-xs text-slate-500">{{ _("{n} domains", n=s.domains | length) }}{% if s.skipped %}, {{ _("{n} rules skipped", n=s.skipped) }}{% endif %}{% if s.id in gone %}, {{ _("no longer in the service list") }}{% endif %}</span>
           </span>
-          <input type="checkbox" name="service" value="{{ s.id }}" class="peer sr-only" {% if s.id in blocked %}checked{% endif %} {% if not can_edit %}disabled{% endif %}>
-          <span class="{{ switch }}"></span>
-        </label>
+          <span class="flex shrink-0 rounded-lg border border-slate-700 overflow-hidden text-xs" role="radiogroup" aria-label="{{ s.name }}">
+            <label class="cursor-pointer"><input type="radio" name="mode.{{ s.id }}" value="off" class="peer sr-only" {% if mode == 'off' %}checked{% endif %} {% if not can_edit %}disabled{% endif %}><span class="{{ segment }} peer-checked:bg-slate-600 peer-checked:text-white">{{ _("Off") }}</span></label>
+            <label class="cursor-pointer border-l border-slate-700"><input type="radio" name="mode.{{ s.id }}" value="detect" class="peer sr-only" {% if mode == 'detect' %}checked{% endif %} {% if not can_edit %}disabled{% endif %}><span class="{{ segment }} peer-checked:bg-amber-600 peer-checked:text-white">{{ _("Detect") }}</span></label>
+            <label class="cursor-pointer border-l border-slate-700"><input type="radio" name="mode.{{ s.id }}" value="block" class="peer sr-only" {% if mode == 'block' %}checked{% endif %} {% if not can_edit %}disabled{% endif %}><span class="{{ segment }} peer-checked:bg-red-600 peer-checked:text-white">{{ _("Block") }}</span></label>
+          </span>
+        </div>
         {% endfor %}
       </div>
     </section>
@@ -67,20 +77,22 @@
 <script>
 (function () {
   const form = document.getElementById('services-form');
+  const counts = (root) => ['detect', 'block'].map((mode) => root.querySelectorAll(`input[type=radio][value=${mode}]:checked`).length);
   const sync = () => {
     form.querySelectorAll('[data-group]').forEach((section) => {
-      const boxes = [...section.querySelectorAll('input[name=service]')];
-      const on = boxes.filter((b) => b.checked).length;
-      const toggle = section.querySelector('[data-group-toggle]');
-      toggle.checked = on === boxes.length;
-      toggle.indeterminate = on > 0 && on < boxes.length;
-      section.querySelector('[data-group-count]').textContent = {{ _("{on} of {total} blocked") | tojson }}.replace('{on}', on).replace('{total}', boxes.length);
+      const [detected, blocked] = counts(section);
+      const total = section.querySelectorAll('[data-service]').length;
+      section.querySelector('[data-group-count]').textContent = {{ _("{blocked} of {total} blocked, {detected} detected") | tojson }}
+        .replace('{blocked}', blocked).replace('{total}', total).replace('{detected}', detected);
     });
-    document.getElementById('blocked-count').textContent = form.querySelectorAll('input[name=service]:checked').length;
+    const [detected, blocked] = counts(form);
+    document.getElementById('mode-count').textContent = {{ _("{blocked} blocked, {detected} detected") | tojson }}
+      .replace('{blocked}', blocked).replace('{detected}', detected);
   };
   form.addEventListener('change', (event) => {
-    if (event.target.matches('[data-group-toggle]')) {
-      event.target.closest('[data-group]').querySelectorAll('input[name=service]').forEach((b) => { b.checked = event.target.checked; });
+    if (event.target.matches('[data-group-mode]') && event.target.value) {
+      event.target.closest('[data-group]').querySelectorAll(`input[type=radio][value=${event.target.value}]`).forEach((r) => { r.checked = true; });
+      event.target.value = '';
     }
     sync();
   });
@@ -93,6 +105,6 @@
 })();
 </script>
 {% elif not error %}
-<div class="bg-slate-900 border border-slate-800 rounded-xl p-6 text-sm text-slate-400">{{ _("Download the service list to choose what to block.") if can_edit else _("An operator has to download the service list first.") }}</div>
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-6 text-sm text-slate-400">{{ _("Download the service list to choose what to block or detect.") if can_edit else _("An operator has to download the service list first.") }}</div>
 {% endif %}
 {% endblock %}

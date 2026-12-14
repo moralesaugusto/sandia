@@ -11,7 +11,7 @@ from sqlmodel import Session, delete
 
 from .. import advanced, oui_cache
 from ..audit import log_action
-from ..config import Settings, get_settings
+from ..config import UNBOUND_LOG_FILE, Settings, get_settings
 from ..config_store import load_live_config
 from ..db import get_session
 from ..dhcpd.apply import (
@@ -24,7 +24,17 @@ from ..dhcpd.apply import (
 from ..dhcpd.backend import load_current_leases, load_lease_records
 from ..dhcpd.parser import ParseError
 from ..diff import unified_diff_lines
-from ..dns import certs, leasesync, lists, retention, rules, services, speed, upstreams
+from ..dns import (
+    certs,
+    leasesync,
+    lists,
+    querydb,
+    retention,
+    rules,
+    services,
+    speed,
+    upstreams,
+)
 from ..dns.config_file import parse_dns_config, render_dns_config
 from ..dns.ctrl import UnboundControlError, run_control
 from ..dns.health import check_dns
@@ -38,12 +48,11 @@ from ..dns.model import (
 )
 from ..dns.options import GROUPS, OPTIONS, validate_option
 from ..dns.probe import QTYPES, ProbeError, probe
+from ..dns.querydb import load_dns_queries
 from ..dns.querylog import (
     STATUSES,
-    clear_log,
     facets,
     filter_queries,
-    load_dns_queries,
     top,
 )
 from ..dns.stats import SEGMENTS, history, log_history, read_stats, summarize
@@ -97,6 +106,23 @@ def _load(settings: Settings) -> DnsConfig:
     config = parse_dns_config(text) if text.strip() else DnsConfig()
     lists.offer_defaults(settings, config)
     return config
+
+
+def _detected_names(settings: Settings) -> dict[str, str]:
+    """Domain of a detected service -> the service's name (its id when the
+    service list cannot be read), to label detected queries."""
+    try:
+        config = _load(settings)
+    except ParseError:
+        return {}
+    if not config.detect:
+        return {}
+    try:
+        catalogue = services.load_catalogue(settings)
+    except services.CatalogueError:
+        catalogue = None
+    known = catalogue.by_id() if catalogue else {}
+    return {d: known[sid].name if sid in known else sid for sid, domains in config.detect.items() for d in domains}
 
 
 def _propose(
@@ -194,6 +220,12 @@ async def overview(
     # (the log for 1h, as the graph), the rest from the log within the range.
     queries = [q for q in queries if q.epoch >= since]
     blocked = [q for q in queries if q.blocked_by]
+    names = _detected_names(settings)
+    detected: dict[str, tuple[int, set[str]]] = {}
+    for q in queries:
+        if q.detected_by:
+            count, clients = detected.get(names.get(q.detected_by, q.detected_by), (0, set()))
+            detected[names.get(q.detected_by, q.detected_by)] = (count + 1, clients | {q.client})
     if range == "1h":
         answered = [q for q in queries if not q.blocked_by]
         hits = sum(1 for q in answered if q.cached)
@@ -226,6 +258,8 @@ async def overview(
         top_domains=top([q for q in queries if not q.blocked_by], lambda q: q.name),
         top_blocked=top(blocked, lambda q: q.name),
         top_clients=top(queries, lambda q: q.client),
+        top_detected=sorted(((name, n, len(c)) for name, (n, c) in detected.items()), key=lambda row: (-row[1], row[0]))[:10],
+        detect_on=bool(config.detect),
         client_names=client_names(settings),
         client_macs=client_macs(settings),
         oui_cached=oui_cache.status(settings.data_dir).cached,
@@ -272,6 +306,7 @@ def _query_context(
         "client_names": client_names(settings),
         "client_macs": macs,
         "oui_cached": oui_cache.status(settings.data_dir).cached,
+        "detected_names": _detected_names(settings),
     }
 
 
@@ -319,6 +354,7 @@ async def query_log(
     settings: Settings = Depends(get_settings),
 ):
     context = await asyncio.to_thread(_query_context, request, settings, q, qtype, state, client, vendor, last, since, until, page, per)
+    log_enabled = _load(settings).log_queries
     return render(
         request,
         "dns/queries.html",
@@ -330,7 +366,8 @@ async def query_log(
         vendor=vendor,
         qtypes=list(QTYPES),
         states=STATUSES,
-        log_enabled=_load(settings).log_queries,
+        log_enabled=log_enabled,
+        log_in_journal=log_enabled and UNBOUND_LOG_FILE not in _live_text(settings),
         **context,
     )
 
@@ -682,20 +719,24 @@ async def services_page(
     # Blocked services the catalogue no longer lists stay blocked until switched off here.
     gone = [
         services.Service(sid, sid, "", domains, 0)
-        for sid, domains in sorted(config.services.items())
+        for sid, domains in sorted({**config.detect, **config.services}.items())
         if sid not in known
     ]
     groups["other"] += gone
-    stale = services.with_current_domains(config.services, catalogue) != config.services
+    stale = (services.with_current_domains(config.services, catalogue), services.with_current_domains(config.detect, catalogue)) != (
+        config.services,
+        config.detect,
+    )
     return render(
         request,
         "dns/services.html",
         user=user,
         groups={key: items for key, items in groups.items() if items},
         group_titles=services.GROUPS,
-        blocked=set(config.services),
+        modes={**dict.fromkeys(config.detect, "detect"), **dict.fromkeys(config.services, "block")},
         gone={s.id for s in gone},
         stale=stale,
+        log_queries=config.log_queries,
         schedule=services.load_schedule(settings),
         schedules=list(lists.SCHEDULES),
         fetched=_when(catalogue.fetched) if catalogue else "",
@@ -746,7 +787,12 @@ async def services_save(
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    chosen = set((await request.form()).getlist("service"))
+    form = await request.form()
+    chosen = {
+        key.removeprefix("mode."): value
+        for key, value in form.items()
+        if key.startswith("mode.") and value in ("detect", "block")
+    }
     config = _load(settings)
     try:
         catalogue = services.load_catalogue(settings)
@@ -754,19 +800,27 @@ async def services_save(
         set_flash(request, _("The service list cannot be read: {error}. Update it and try again.", error=str(exc)), kind="error")
         return RedirectResponse("/dns/services", status_code=303)
     known = catalogue.by_id() if catalogue else {}
-    blocked = {}
-    for sid in sorted(chosen):
-        if sid in known:
-            blocked[sid] = known[sid].domains  # the catalogue's current domains
-        elif sid in config.services:
-            blocked[sid] = config.services[sid]  # no longer listed: keep what was blocked
-    if blocked == config.services:
+    before = {**config.detect, **config.services}  # no longer listed: keep what was used
+    blocked: dict[str, list[str]] = {}
+    detected: dict[str, list[str]] = {}
+    for sid, mode in sorted(chosen.items()):
+        domains = known[sid].domains if sid in known else before.get(sid)
+        if domains is not None:
+            (blocked if mode == "block" else detected)[sid] = domains
+    if (blocked, detected) == (config.services, config.detect):
         set_flash(request, _("No changes to apply."))
         return RedirectResponse("/dns/services", status_code=303)
-    added = sorted(set(blocked) - set(config.services))
-    removed = sorted(set(config.services) - set(blocked))
-    config.services = blocked
-    detail = " ".join([*(f"+{s}" for s in added), *(f"-{s}" for s in removed)]) or "service list updated"
+
+    def mode_of(sid: str, block: dict, detect: dict) -> str:
+        return "block" if sid in block else "detect" if sid in detect else "off"
+
+    changed = [
+        f"{sid} {mode_of(sid, blocked, detected)}"
+        for sid in sorted(set(blocked) | set(detected) | set(before))
+        if mode_of(sid, blocked, detected) != mode_of(sid, config.services, config.detect)
+    ]
+    config.services, config.detect = blocked, detected
+    detail = ", ".join(changed) or "service list updated"
     return _propose(
         request,
         session,
@@ -775,7 +829,7 @@ async def services_save(
         config,
         "dns_blocked_services",
         detail,
-        _("Blocked services saved. Configuration applied."),
+        _("Services saved. Configuration applied."),
         "/dns/services",
     )
 
@@ -1107,14 +1161,15 @@ async def upstreams_check(
 @router.post("/log/clear")
 async def log_clear(
     request: Request,
+    back: str = Form("/dns/queries"),
     user: User = Depends(require_role("operator")),
     session: Session = Depends(get_session),
     settings: Settings = Depends(get_settings),
 ):
-    clear_log(settings)
+    await asyncio.to_thread(querydb.clear, settings)
     log_action(session, request, user, "dns_log_clear", "")
     set_flash(request, _("Query log cleared."))
-    return RedirectResponse("/dns/queries", status_code=303)
+    return RedirectResponse(back if back == "/dns/settings" else "/dns/queries", status_code=303)
 
 
 @router.post("/stats/reset")
@@ -1137,7 +1192,7 @@ async def stats_reset(
     session.exec(delete(DnsStatSample))
     session.exec(delete(DnsUpstreamSample))
     session.commit()
-    clear_log(settings)
+    await asyncio.to_thread(querydb.clear, settings)
     log_action(session, request, user, "dns_stats_reset", "")
     set_flash(request, _("Statistics reset."))
     return RedirectResponse(destination, status_code=303)
@@ -1156,6 +1211,44 @@ async def retention_save(
     retention.save(settings, days)
     log_action(session, request, user, "dns_retention", f"{days} days")
     set_flash(request, _("Statistics and queries are kept for {days} days.", days=days))
+    return RedirectResponse("/dns/settings", status_code=303)
+
+
+@router.post("/log/move")
+async def log_move(
+    request: Request,
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    """Rewrites the settings file as it is, which moves query logging from
+    the system journal to Unbound's own file (an install from before 1.7.2)."""
+    return _propose(
+        request,
+        session,
+        settings,
+        user,
+        _load(settings),
+        "dns_log_file",
+        UNBOUND_LOG_FILE,
+        _("Unbound now writes its query log to its own file."),
+        "/dns/queries",
+    )
+
+
+@router.post("/log/rotate")
+async def log_rotate_save(
+    request: Request,
+    mb: int = Form(...),
+    user: User = Depends(require_role("operator")),
+    session: Session = Depends(get_session),
+    settings: Settings = Depends(get_settings),
+):
+    if mb not in querydb.ROTATE_CHOICES:
+        raise HTTPException(status_code=422)
+    querydb.save_rotate_mb(settings, mb)
+    log_action(session, request, user, "dns_log_rotate", f"{mb} MB")
+    set_flash(request, _("Unbound's log file is rotated at {n} MB.", n=mb))
     return RedirectResponse("/dns/settings", status_code=303)
 
 
@@ -1210,6 +1303,10 @@ async def settings_page(
         config=config,
         retention_days=retention.get(settings),
         retention_choices=retention.CHOICES,
+        rotate_mb=querydb.rotate_mb(settings),
+        rotate_choices=querydb.ROTATE_CHOICES,
+        query_store=await asyncio.to_thread(querydb.size, settings),
+        log_path=str(settings.dns_log_path),
         listen_text="\n".join(config.listen),
         access_text="\n".join(f"{subnet} {action}" for subnet, action in config.access),
         plain_text="\n".join(u.address for u in config.upstreams if not u.tls_name),

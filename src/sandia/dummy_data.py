@@ -205,6 +205,7 @@ _DUMMY_DOMAINS = [
     ("nas.lan", 9),
     ("printer.lan", 4),
     ("nonexistent.invalid", 3),
+    ("www.youtube.com", 8),
 ]
 _DUMMY_CLIENTS = [
     "192.168.50.101",
@@ -214,6 +215,7 @@ _DUMMY_CLIENTS = [
     "10.0.5.75",
 ]
 _BLOCKED = {"ads.tracker.example", "telemetry.vendor.example"}
+_DETECTED = {"www.youtube.com": "youtube.com"}  # name -> its detected service's domain
 
 
 def _dummy_dns_config() -> DnsConfig:
@@ -234,6 +236,7 @@ def _dummy_dns_config() -> DnsConfig:
             "@@||ok.tracker.example^",
             "192.168.50.51 nas.lan",
         ],
+        detect={"youtube": ["youtube.com", "googlevideo.com"]},
         records=[
             Record("printer.lan", "A", "192.168.50.50", 300, True),
             Record("*.home.lan", "A", "192.168.50.10", 60),
@@ -265,6 +268,9 @@ def _dummy_dns_log(now: datetime) -> str:
             lines.append(
                 f"{stamp} reply: {client} {name}. {qtype} IN NXDOMAIN 0.000000 1 40"
             )
+        elif name in _DETECTED:
+            lines.append(f"{stamp} info: {_DETECTED[name]}. inform {client}@40000 {name}. {qtype} IN")
+            lines.append(f"{stamp} reply: {client} {name}. {qtype} IN NOERROR 0.021000 0 90")
         elif name == "nonexistent.invalid":
             lines.append(
                 f"{stamp} reply: {client} {name}. {qtype} IN NXDOMAIN 0.0{rng.randint(10, 99)}000 0 109"

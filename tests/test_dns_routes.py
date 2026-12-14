@@ -671,7 +671,8 @@ def test_lease_sync_copy_supplies_the_mac_for_the_query_log(dns_settings, admin_
 
 
 def test_query_log_filters_by_vendor_client_and_answer_from_what_the_log_holds(dns_settings, viewer_client, tmp_path):
-    from sandia.dns.querylog import filter_queries, load_dns_queries
+    from sandia.dns.querydb import load_dns_queries
+    from sandia.dns.querylog import filter_queries
     from sandia.vendors import lookup_vendor
 
     _log_with_client(dns_settings, tmp_path)
@@ -1000,7 +1001,7 @@ def test_about_page_describes_unbound_and_where_its_data_comes_from(dns_settings
     page = viewer_client.get("/about").text
     assert "Unbound DNS" in page and "1.26.2" in page and "unbound-control status" in page
     assert str(dns_settings.unbound_conf_path) in page and "30 days" in page
-    assert "queries are not stored" in page
+    assert str(dns_settings.dns_log_path) in page and "dns-queries.db" in page
 
     async def broken(settings, *args):
         raise about_router.UnboundControlError("socket missing")
@@ -1021,30 +1022,6 @@ def test_dns_overview_panels_carry_icons(dns_settings, viewer_client):
     assert len(headings) >= 5  # speed, top lists, resolve a name and the others
     assert all(h.lstrip().startswith("<svg") for h in headings)  # the icon comes before the title
     assert re.search(r"<svg.*?</svg>\s*Health", viewer_client.get("/dns/health").text, re.DOTALL)
-
-
-def test_the_journal_is_read_once_for_every_page_within_a_few_seconds(dns_settings, viewer_client, monkeypatch):
-    from sandia.config import JOURNAL
-    from sandia.dns import querylog
-
-    reads = []
-
-    def fake_journal(settings, unit, lines, max_bytes, since=None, until=None):
-        reads.append((since, until))
-        return (FIXTURES / "sample_unbound.log").read_text(), None
-
-    monkeypatch.setattr(querylog, "read_journal", fake_journal)
-    monkeypatch.setattr(querylog, "_reused", None)
-    dns_settings.dummy_data = False
-    dns_settings.dns_log_path = JOURNAL
-    for page in ("/dns", "/dns/queries", "/dns/queries?last=1h", "/diagnostics/wall-of-shame"):
-        assert viewer_client.get(page).status_code == 200
-    assert reads == [(None, None)]  # one shared read, whatever window each page shows
-    viewer_client.get("/dns/queries?since=2026-12-01T00:00&until=2026-12-02T00:00")
-    assert len(reads) == 2 and reads[-1][1] is not None  # a closed range in the past is asked of the journal itself
-    monkeypatch.setattr(querylog, "REUSE_SECONDS", 0)
-    viewer_client.get("/dns")
-    assert len(reads) == 3  # and the log is read again once the shared read is old
 
 
 def test_overview_tiles_and_top_lists_follow_the_range(dns_settings, viewer_client, app):

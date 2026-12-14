@@ -1,6 +1,5 @@
-"""Unbound's query log, from the journal (or a log file). With
-`log-queries`, `log-replies` and `log-local-actions` Unbound writes, per
-query:
+"""Parsing Unbound's query log. With `log-queries`, `log-replies` and
+`log-local-actions` Unbound writes, per query:
 
     query: 192.168.1.20 example.com. A IN
     info: ads.example. always_nxdomain 192.168.1.20@40470 ads.example. A IN
@@ -8,24 +7,20 @@ query:
 
 (the info line only when a local-zone action applied). A query counts as
 blocked only when such an action line says so - an NXDOMAIN from the
-upstream is never reported as a block. Lines look like journalctl's "short"
-output ("Dec 11 04:04:39 host unbound[867]: [867:0] reply: ...") or a log
-file with Unbound's own `[1796961880] unbound[867:0] reply: ...` prefix.
+upstream is never reported as a block - and as detected when the action is
+`inform` (a blocked service in detect mode: answered normally, logged).
+Lines look like Unbound's own log file (`[1796961880] unbound[867:0]
+reply: ...`) or journalctl's "short" output ("Dec 11 04:04:39 host
+unbound[867]: [867:0] reply: ..."). querydb.py stores the parsed queries.
 """
 
 from __future__ import annotations
 
 import re
-import threading
 import time
 from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
-
-from .. import advanced
-from ..config import JOURNAL, Settings
-from ..diagnostics.dhcp_log import read_journal, tail
-from . import retention
 
 # Local-zone actions that answer without asking an upstream; "transparent"
 # and "static" match without blocking anything.
@@ -68,6 +63,7 @@ class DnsQuery:
     blocked_by: str | None  # the local zone or blocklist that answered, else None
     action: str | None
     epoch: int = 0  # seconds since 1970; the journal gives no year, so this is the latest such date
+    detected_by: str | None = None  # the detect-mode local zone the name fell under, else None
 
 
 def _name(raw: str) -> str:
@@ -87,10 +83,29 @@ def _short_epoch(timestamp: str, now: float) -> int:
     return int(moment.timestamp())
 
 
-def parse_query_log(text: str) -> list[DnsQuery]:
+DETECT_ACTION = "inform"
+# (client, name, type) -> the (zone, action) lines still waiting for their
+# reply, oldest first: identical queries in flight each have their own line.
+Pending = dict[tuple[str, str, str], list[tuple[str, str]]]
+
+
+def _take(pending: Pending, key: tuple[str, str, str]) -> tuple[str, str] | None:
+    waiting = pending.get(key)
+    if not waiting:
+        return None
+    first = waiting.pop(0)
+    if not waiting:
+        del pending[key]
+    return first
+
+
+def parse_query_log(text: str, pending: Pending | None = None) -> list[DnsQuery]:
+    """The queries in text, oldest first. An action line waits in pending
+    for its reply line; pass the same dict to the next call when the log is
+    read in pieces."""
     now = time.time()
     queries: list[DnsQuery] = []
-    pending: dict[tuple[str, str, str], tuple[str, str]] = {}
+    pending = {} if pending is None else pending
     for line in text.splitlines():
         match = _SHORT_RE.match(line)
         if match:
@@ -108,7 +123,9 @@ def parse_query_log(text: str) -> list[DnsQuery]:
             if not reply:
                 continue
             name = _name(reply["name"])
-            blocked = pending.pop((reply["client"], name, reply["type"]), None)
+            matched = _take(pending, (reply["client"], name, reply["type"]))
+            detected = matched if matched and matched[1] == DETECT_ACTION else None
+            blocked = None if detected else matched
             queries.append(
                 DnsQuery(
                     timestamp=timestamp,
@@ -121,105 +138,22 @@ def parse_query_log(text: str) -> list[DnsQuery]:
                     blocked_by=blocked[0] if blocked else None,
                     action=blocked[1] if blocked else None,
                     epoch=epoch,
+                    detected_by=detected[0] if detected else None,
                 )
             )
         elif msg.startswith("info: rpz:"):
             rpz = _RPZ_RE.match(msg)
             if rpz and rpz["action"] != "rpz-passthru":
-                pending[(rpz["client"], _name(rpz["name"]), rpz["type"])] = (
-                    f"rpz:{rpz['list']}",
-                    rpz["action"],
+                pending.setdefault((rpz["client"], _name(rpz["name"]), rpz["type"]), []).append(
+                    (f"rpz:{rpz['list']}", rpz["action"])
                 )
         elif msg.startswith("info: "):
             action = _ACTION_RE.match(msg)
-            if action and action["action"] in BLOCKING_ACTIONS:
-                pending[(action["client"], _name(action["name"]), action["type"])] = (
-                    _name(action["zone"]),
-                    action["action"],
+            if action and (action["action"] in BLOCKING_ACTIONS or action["action"] == DETECT_ACTION):
+                pending.setdefault((action["client"], _name(action["name"]), action["type"]), []).append(
+                    (_name(action["zone"]), action["action"])
                 )
     return queries
-
-
-def cleared_file(settings: Settings):
-    return settings.data_dir / "dns-log-cleared"
-
-
-def clear_log(settings: Settings) -> None:
-    """Hides everything logged so far. Unbound's journal itself is not
-    deleted (it is shared with other services); Sandia just stops reading
-    entries up to now."""
-    cleared_file(settings).write_text(str(int(time.time()) + 1))
-
-
-# Reading and parsing the journal takes ~1.5 s with ~25,000 queries in it, and
-# the dashboard, DNS overview, query log and Wall of Shame all need it. One read
-# is shared for this long; callers must not modify the returned queries.
-REUSE_SECONDS = 15
-_reuse_lock = threading.Lock()
-_reused: tuple[tuple, float, list[DnsQuery], str | None] | None = None
-
-
-def load_dns_queries(
-    settings: Settings, since: float | None = None, until: float | None = None
-) -> tuple[list[DnsQuery], str | None]:
-    """(queries oldest first, reason the log is unavailable or None). since and
-    until (epoch seconds) narrow it. Slow: request handlers run it with
-    asyncio.to_thread so other requests are not held up."""
-    if until is None:
-        # The newest lines filtered by since are the same lines journalctl
-        # returns for --since, so the shared read serves every open window.
-        queries, unavailable = _reused_queries(settings)
-    else:
-        queries, unavailable = _read_queries(settings, since, until)
-    oldest = time.time() - retention.get(settings) * 86400
-    if since is not None:
-        oldest = max(oldest, since)
-    try:
-        oldest = max(oldest, int(cleared_file(settings).read_text()))
-    except (OSError, ValueError):
-        pass
-    return [q for q in queries if q.epoch >= oldest and (until is None or q.epoch <= until)], unavailable
-
-
-def _reused_queries(settings: Settings) -> tuple[list[DnsQuery], str | None]:
-    global _reused
-    path = settings.dns_log_path
-    window = advanced.get(settings)
-    key: tuple = (str(path), settings.unbound_service_name, window.dns_log_lines)
-    if path != JOURNAL or settings.dummy_data:
-        try:
-            stat = path.stat()
-            key += (stat.st_mtime_ns, stat.st_size)  # a log file is re-read as soon as it changes
-        except OSError:
-            pass
-    with _reuse_lock:  # concurrent requests wait for one read instead of each reading
-        if _reused and _reused[0] == key and time.monotonic() - _reused[1] < REUSE_SECONDS:
-            return _reused[2], _reused[3]
-        queries, unavailable = _read_queries(settings, None, None)
-        _reused = (key, time.monotonic(), queries, unavailable)
-        return queries, unavailable
-
-
-def _read_queries(settings: Settings, since: float | None, until: float | None) -> tuple[list[DnsQuery], str | None]:
-    path = settings.dns_log_path
-    if path == JOURNAL and not settings.dummy_data:
-        window = advanced.get(settings)
-        text, unavailable = read_journal(
-            settings,
-            settings.unbound_service_name,
-            window.dns_log_lines,
-            window.dns_log_bytes,
-            since,
-            until,
-        )
-        return ([], unavailable) if unavailable else (parse_query_log(text), None)
-    if not path.exists():
-        return [], f"DNS log not found at {path}"
-    try:
-        text = tail(path, advanced.get(settings).dns_log_bytes)
-    except OSError as exc:
-        return [], f"DNS log not readable: {exc}"
-    return parse_query_log(text), None
 
 
 def facets(queries: list[DnsQuery], macs: dict[str, str], vendor_of, limit: int = 200) -> dict:
@@ -234,7 +168,7 @@ def top(queries: list[DnsQuery], key, limit: int = 10) -> list[tuple[str, int]]:
     return Counter(key(q) for q in queries).most_common(limit)
 
 
-STATUSES = ("blocked", "allowed", "noerror", "nxdomain", "servfail", "refused", "cached")
+STATUSES = ("blocked", "allowed", "detected", "noerror", "nxdomain", "servfail", "refused", "cached")
 UNKNOWN_VENDOR = "-"
 
 
@@ -269,6 +203,8 @@ def filter_queries(
         if status == "blocked" and not query.blocked_by:
             continue
         if status == "allowed" and query.blocked_by:
+            continue
+        if status == "detected" and not query.detected_by:
             continue
         if status == "noerror" and query.rcode != "NOERROR":
             continue

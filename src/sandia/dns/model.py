@@ -94,6 +94,9 @@ class DnsConfig:
     # Blocked services (dns/services.py): service id -> the domains blocked
     # for it, copied from the catalogue when it was switched on.
     services: dict[str, list[str]] = field(default_factory=dict)
+    # Services in detect mode: answered as usual, each query marked in the
+    # query log (an `inform` local zone). Same shape as services.
+    detect: dict[str, list[str]] = field(default_factory=dict)
     records: list[Record] = field(default_factory=list)
     blocklists: list[Blocklist] = field(
         default_factory=lambda: [Blocklist(slug + ZONE_SUFFIX, "", managed=True, enabled=False) for slug in DEFAULT_LISTS]

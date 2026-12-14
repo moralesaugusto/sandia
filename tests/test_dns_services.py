@@ -71,18 +71,18 @@ def test_service_ids_and_domains_are_checked_before_writing():
 
 def test_page_offers_a_download_before_there_is_a_list(dns_settings, operator_client):  # noqa: F811
     page = operator_client.get("/dns/services").text
-    assert "Download the service list" in page and 'name="service"' not in page
+    assert "Download the service list" in page and 'name="mode.' not in page
 
 
 def test_page_groups_services_by_category(catalogue, operator_client):
     page = operator_client.get("/dns/services").text
     assert page.index("Social networks") < page.index("TikTok") < page.index("Gaming") < page.index("Steam")
-    assert "Block the whole category" in page and "2 rules skipped" in page
+    assert "Whole category" in page and "2 rules skipped" in page
     assert '<svg' not in page.split("Social networks", 1)[1].split("Gaming", 1)[0]  # icons only as <img>
 
 
 def test_blocking_services_goes_through_review_and_apply(catalogue, operator_client, commands):  # noqa: F811
-    response = operator_client.post("/dns/services", data={"service": ["tiktok", "steam"]})
+    response = operator_client.post("/dns/services", data={"mode.tiktok": "block", "mode.steam": "block"})
     location = response.headers["location"]
     assert location.startswith("/config/review/")
     review = operator_client.get(location).text
@@ -93,17 +93,18 @@ def test_blocking_services_goes_through_review_and_apply(catalogue, operator_cli
     assert live.rules == ["||tracker.example^"]  # custom rules untouched
     assert 'local-zone: "tiktok.com." always_nxdomain' in catalogue.unbound_conf_path.read_text()
     page = operator_client.get("/dns/services").text
-    assert 'value="tiktok" class="peer sr-only" checked' in page and 'value="facebook" class="peer sr-only" checked' not in page
+    assert 'name="mode.tiktok" value="block" class="peer sr-only" checked' in page
+    assert 'name="mode.facebook" value="off" class="peer sr-only" checked' in page
     with Session(operator_client.app.state.engine) as session:
         entry = session.exec(select(AuditLog).where(AuditLog.action == "dns_blocked_services")).first()
-    assert entry is not None and "+steam" in entry.detail
+    assert entry is not None and "steam block" in entry.detail
 
-    submit(operator_client, "/dns/services", data={"service": ["steam"]})
+    submit(operator_client, "/dns/services", data={"mode.steam": "block"})
     assert set(_live(catalogue).services) == {"steam"}
 
 
 def test_rule_test_names_the_blocked_service(catalogue, operator_client):
-    submit(operator_client, "/dns/services", data={"service": ["tiktok"]})
+    submit(operator_client, "/dns/services", data={"mode.tiktok": "block"})
     result = operator_client.post("/dns/rules/test", data={"domain": "www.tiktok.com"}).text
     assert "Blocked" in result and "blocked service TikTok" in result
 
@@ -114,22 +115,22 @@ def test_service_dropped_from_the_list_stays_blocked_until_switched_off(catalogu
     catalogue.unbound_conf_path.write_text(render_dns_config(config))
     page = operator_client.get("/dns/services").text
     assert "no longer in the service list" in page
-    submit(operator_client, "/dns/services", data={"service": ["oldservice", "tiktok"]})
+    submit(operator_client, "/dns/services", data={"mode.oldservice": "block", "mode.tiktok": "block"})
     assert _live(catalogue).services["oldservice"] == ["old.example"]
     submit(operator_client, "/dns/services", data={})
     assert _live(catalogue).services == {}
 
 
 def test_rule_test_survives_an_unreadable_service_list(catalogue, operator_client):
-    submit(operator_client, "/dns/services", data={"service": ["tiktok"]})
+    submit(operator_client, "/dns/services", data={"mode.tiktok": "block"})
     (catalogue.data_dir / "dns-services.json").write_text("broken")
     result = operator_client.post("/dns/rules/test", data={"domain": "www.tiktok.com"}).text
     assert "blocked service tiktok" in result
 
 
 def test_page_says_when_blocked_services_use_old_domains(catalogue, operator_client):
-    notice = "The service list has changed since the blocked services were applied"
-    submit(operator_client, "/dns/services", data={"service": ["tiktok"]})
+    notice = "The service list has changed since the services were applied"
+    submit(operator_client, "/dns/services", data={"mode.tiktok": "block"})
     assert notice not in operator_client.get("/dns/services").text
     config = _live(catalogue)
     config.services["tiktok"] = ["tiktok.com"]  # as if the list gained domains since
@@ -143,7 +144,7 @@ def test_unchanged_selection_stages_nothing(catalogue, operator_client):
 
 
 def test_viewer_cannot_change_blocked_services(catalogue, viewer_client):
-    assert viewer_client.post("/dns/services", data={"service": ["tiktok"]}).status_code == 403
+    assert viewer_client.post("/dns/services", data={"mode.tiktok": "block"}).status_code == 403
     assert "disabled" in viewer_client.get("/dns/services").text
 
 

@@ -1,6 +1,6 @@
 """DNS wall of shame: the clients and names that stand out in the query log.
 Plain counts over the parsed log, like the DHCP wall of shame: nothing is
-scored or inferred. The log only holds what the journal still has."""
+scored or inferred."""
 
 from __future__ import annotations
 

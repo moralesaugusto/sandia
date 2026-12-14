@@ -141,7 +141,8 @@
 
 <section class="bg-slate-900 border border-slate-800 rounded-xl p-5 mt-6 max-w-3xl">
   <h2 class="font-semibold mb-2">{{ _("Statistics and query history") }}</h2>
-  <p class="text-sm text-slate-400 mb-3">{{ _("Statistics history is stored by Sandia for this long. Queries come from the system journal: Sandia shows the ones from this period, but how many the journal still holds depends on its own size limits.") }}</p>
+  <p class="text-sm text-slate-400 mb-3">{{ _("Unbound writes its query log to its own file, {path}. Sandia reads it every few seconds into its query database and keeps statistics and queries for this long.", path=log_path) }}</p>
+  <p class="text-sm text-slate-300 mb-3">{{ _("{rows} queries stored, database {db}, log file {log}.", rows='{:,}'.format(query_store.rows), db=query_store.db_bytes | filesizeformat, log=(query_store.log_bytes | filesizeformat) if query_store.log_bytes is not none else _('not created yet')) }}</p>
   {% if user.role in ('admin', 'operator') %}
   <div class="flex flex-wrap items-end gap-4">
     <form method="post" action="/dns/retention" class="flex items-end gap-3">{{ csrf_input() }}
@@ -151,7 +152,16 @@
         </select></div>
       <button class="bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ _("Save") }}</button>
     </form>
-    <form method="post" action="/dns/stats/reset" onsubmit="return confirm({{ _('Delete all statistics and hide all logged queries? This cannot be undone.') | tojson | forceescape }});">{{ csrf_input() }}<input type="hidden" name="back" value="/dns/settings">
+    <form method="post" action="/dns/log/rotate" class="flex items-end gap-3" title="{{ _('Once the log file reaches this size and has been read, it is renamed with .1 (replacing the previous one) and Unbound starts a new file.') }}">{{ csrf_input() }}
+      <div><label class="block text-sm text-slate-400 mb-1">{{ _("Rotate the log file at") }}</label>
+        <select name="mb" class="rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm">
+          {% for mb in rotate_choices %}<option value="{{ mb }}" {% if mb == rotate_mb %}selected{% endif %}>{{ mb }} MB</option>{% endfor %}
+        </select></div>
+      <button class="bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ _("Save") }}</button>
+    </form>
+    <form method="post" action="/dns/log/clear" onsubmit="return confirm({{ _('Delete every stored query? This cannot be undone.') | tojson | forceescape }});">{{ csrf_input() }}<input type="hidden" name="back" value="/dns/settings">
+      <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('database', 'w-4 h-4') }} {{ _("Clear query database") }}</button></form>
+    <form method="post" action="/dns/stats/reset" onsubmit="return confirm({{ _('Delete all statistics and all stored queries? This cannot be undone.') | tojson | forceescape }});">{{ csrf_input() }}<input type="hidden" name="back" value="/dns/settings">
       <button class="flex items-center gap-1.5 bg-red-900 hover:bg-red-800 text-red-100 text-sm font-medium rounded-lg px-4 py-2">{{ icon('trash', 'w-4 h-4') }} {{ _("Wipe all statistics and queries") }}</button></form>
   </div>
   {% else %}<p class="text-sm text-slate-300">{{ _("Kept for {n} days.", n=retention_days) }}</p>{% endif %}

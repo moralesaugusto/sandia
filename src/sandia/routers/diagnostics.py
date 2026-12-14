@@ -21,7 +21,7 @@ from ..diagnostics import (
 )
 from ..diagnostics.dhcp_log import EVENT_KINDS, DhcpEvent
 from ..dns import shame
-from ..dns.querylog import load_dns_queries
+from ..dns.querydb import load_dns_queries
 from ..i18n import _
 from ..models import User
 from ..rendering import render

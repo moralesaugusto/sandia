@@ -445,8 +445,14 @@ back, like DHCP changes. Backups are on the Backups page.
   health check. The range (1h to 90d) applies to the graph, the queries,
   cache hit ratio, blocked and answer time tiles and the top lists;
   recursion time, encrypted and DNSSEC count since Unbound started.
-- **Query Log**: needs query logging, which is on by default and writes
-  every query to the journal (a privacy cost). Right-click a domain to
+- **Query Log**: needs query logging, which is on by default (a privacy
+  cost). Unbound writes it to its own file, `/var/lib/unbound/unbound.log`,
+  not the journal; Sandia reads it every few seconds into its query
+  database (`dns-queries.db` in the data directory) and keeps queries as
+  long as statistics. DNS Settings sets that period, the size at which the
+  log file is rotated (10 to 500 MB; one old file, `.1`, is kept) and clears
+  the database. An install from before 1.7.2 that still logs to the journal
+  is offered the move on the Query Log page. Right-click a domain to
   block, allow or flush it; a client links to its device.
 - **Filtering**: one sidebar entry with three tabs, Rules, Blocked Services
   and Blocklists; each tab keeps its own address.
@@ -454,8 +460,11 @@ back, like DHCP changes. Backups are on the Backups page.
   `||example.org^$dnsrewrite=192.0.2.1`, hosts-style lines. Anything else is
   rejected with a reason. Allow rules override block rules written here,
   not blocklists.
-- **Blocked Services**: switches to block whole services (TikTok, Steam,
-  Netflix...) or a whole category, like AdGuard Home. "Download the service
+- **Blocked Services**: Off, Detect or Block for whole services (TikTok,
+  Steam, Netflix...) or a whole category, like AdGuard Home. Detect answers
+  as usual and marks the service's queries in the Query Log (filter
+  "Detected services") and on the Overview; a name that is also blocked
+  stays blocked. "Download the service
   list" fetches AdGuard's public list (HostlistsRegistry, GPL-3.0); Sandia
   does not ship it. Only plain-domain rules are used, the rest are counted
   as skipped on each service. Saving goes through Review. A custom
@@ -488,7 +497,7 @@ back, like DHCP changes. Backups are on the Backups page.
 
 Environment variables: `SANDIA_DNS` (`auto`, `1`, `0`), `SANDIA_UNBOUND_CONF`,
 `SANDIA_UNBOUND_SERVICE`, `SANDIA_UNBOUND_CONTROL_SOCKET`,
-`SANDIA_DNS_LOG_PATH` (`journal` or a file), `SANDIA_UNBOUND_TLS_DIR`.
+`SANDIA_DNS_LOG_PATH` (Unbound's log file to read), `SANDIA_UNBOUND_TLS_DIR`.
 
 ## Kea DHCPv4
 

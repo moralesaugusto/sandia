@@ -14,7 +14,7 @@ from ..diagnostics import load_dhcp_events
 from ..dns import lists, speed
 from ..dns.config_file import parse_dns_config
 from ..dns.ctrl import UnboundControlError
-from ..dns.querylog import load_dns_queries
+from ..dns.querydb import load_dns_queries
 from ..dns.stats import SEGMENTS, log_history, read_stats, summarize
 from ..dns.target import dns_target
 from ..memory import usage as memory_usage

@@ -40,6 +40,7 @@
       <td class="px-4 py-2 whitespace-nowrap">
         {% if q.blocked_by %}<span class="px-2 py-0.5 rounded-full text-xs bg-red-950 text-red-400" title="{{ q.action }}: {{ q.blocked_by }}">{{ _("Blocked") }}</span>
         {% else %}<span class="px-2 py-0.5 rounded-full text-xs {% if q.rcode == 'NOERROR' %}bg-emerald-950 text-emerald-400{% elif q.rcode in ('SERVFAIL', 'REFUSED') %}bg-red-950 text-red-400{% else %}bg-slate-800 text-slate-300{% endif %}">{{ q.rcode }}</span>{% endif %}
+        {% if q.detected_by %}<span class="px-2 py-0.5 rounded-full text-xs bg-amber-950 text-amber-400" title="{{ _('Detected service {name}', name=detected_names.get(q.detected_by, q.detected_by)) }}">{{ _("Detected") }}</span>{% endif %}
         {% if q.cached %}<span class="text-xs text-slate-500 ml-1">{{ _("cache") }}</span>{% endif %}
       </td>
       <td class="px-4 py-2 text-right text-slate-500 font-mono text-xs">{{ "%.1f" % (q.seconds * 1000) }}</td>

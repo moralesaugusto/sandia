@@ -12,9 +12,8 @@ from ..audit import log_action
 from ..config import JOURNAL, Settings, get_settings
 from ..db import get_session
 from ..diagnostics.dhcp_log import MAX_LOG_BYTES, log_source_label
-from ..dns import retention
+from ..dns import querydb, retention
 from ..dns.ctrl import UnboundControlError, run_control
-from ..dns.querylog import DNS_JOURNAL_LINES
 from ..i18n import _
 from ..models import User
 from ..rendering import render, set_flash
@@ -51,10 +50,8 @@ async def _unbound(settings: Settings) -> dict | None:
         "socket": str(settings.unbound_control_socket),
         "tls_dir": str(settings.unbound_tls_dir),
         "rpz_dir": str(settings.unbound_rpz_dir),
-        "log_source": "systemd journal (" + settings.unbound_service_name + ")"
-        if settings.dns_log_path == JOURNAL and not settings.dummy_data
-        else str(settings.dns_log_path),
-        "log_lines": DNS_JOURNAL_LINES,
+        "log_source": str(settings.dns_log_path),
+        "query_db": str(querydb.db_path(settings)),
         "retention_days": retention.get(settings),
         "version": None,
         "error": None,

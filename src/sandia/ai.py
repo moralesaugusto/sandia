@@ -32,7 +32,8 @@ from .dhcpd.parser import ParseError
 from .diagnostics import load_dhcp_events, log_source_label
 from .dns.config_file import parse_dns_config
 from .dns.ctrl import UnboundControlError
-from .dns.querylog import load_dns_queries, top
+from .dns.querydb import load_dns_queries
+from .dns.querylog import top
 from .dns.rules import Rule, RuleError, parse_rule
 from .dns.stats import read_stats, summarize
 from .dns.target import dns_target
@@ -193,19 +194,23 @@ def _without_service_lines(text: str) -> str:
         config = parse_dns_config(text)
     except ParseError:
         return text  # a file Sandia cannot read is shown as it is
-    services = config.services
-    if not services:
+    services, detect = config.services, config.detect
+    if not services and not detect:
         return text
     # A name a custom rule also covers keeps its line: the rule decides it.
     ruled = {rule.domain for line in config.rules if (rule := _rule(line))}
-    domains = {f'local-zone: "{d}." ' for ds in services.values() for d in ds if d not in ruled}
+    domains = {f'local-zone: "{d}." ' for ds in [*services.values(), *detect.values()] for d in ds if d not in ruled}
     kept = [
         line
         for line in text.splitlines()
-        if not line.strip().startswith("# service: ") and not line.strip().startswith(tuple(domains))
+        if not line.strip().startswith(("# service: ", "# detect: ")) and not line.strip().startswith(tuple(domains))
     ]
-    summary = ", ".join(f"{sid} ({len(ds)} domains)" for sid, ds in sorted(services.items()))
-    return f"# Blocked services (each domain and its subdomains): {summary}\n" + "\n".join(kept)
+    summary = [
+        f"# {title} (each domain and its subdomains): " + ", ".join(f"{sid} ({len(ds)} domains)" for sid, ds in sorted(chosen.items()))
+        for title, chosen in (("Blocked services", services), ("Detected services, answered and logged", detect))
+        if chosen
+    ]
+    return "\n".join([*summary, *kept])
 
 
 async def _dns_sections(settings: Settings) -> list[str]:

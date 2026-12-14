@@ -28,6 +28,9 @@ _BACKEND_DEFAULTS = {
 
 # SANDIA_DHCP_LOG_PATH value meaning "read the service's systemd journal".
 JOURNAL = Path("journal")
+# Unbound's own log file, written when query logging is on (dns/config_file.py).
+# Under /var/lib/unbound because Unbound's AppArmor profile lets it write there.
+UNBOUND_LOG_FILE = "/var/lib/unbound/unbound.log"
 
 
 @dataclass
@@ -72,8 +75,8 @@ class Settings:
     )
     unbound_service_name: str = field(default_factory=lambda: os.environ.get("SANDIA_UNBOUND_SERVICE", "unbound"))
     unbound_control_socket: Path = field(default_factory=lambda: Path(os.environ.get("SANDIA_UNBOUND_CONTROL_SOCKET", "/run/unbound.ctl")))
-    # "journal" (default) or a log file path, like dhcp_log_path.
-    dns_log_path: Path = field(default_factory=lambda: Path(os.environ.get("SANDIA_DNS_LOG_PATH", "journal")))
+    # Unbound's log file, read into the query database (dns/querydb.py).
+    dns_log_path: Path = field(default_factory=lambda: Path(os.environ.get("SANDIA_DNS_LOG_PATH", UNBOUND_LOG_FILE)))
     # Where the DNS-over-TLS/HTTPS certificate and key are written; Unbound's
     # AppArmor profile allows reading /etc/unbound/**.
     unbound_tls_dir: Path = field(default_factory=lambda: Path(os.environ.get("SANDIA_UNBOUND_TLS_DIR", "/etc/unbound")))

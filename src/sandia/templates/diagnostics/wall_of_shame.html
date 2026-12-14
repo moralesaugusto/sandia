@@ -138,7 +138,7 @@
 {% endif %}
 {% if dns %}
 <h2 class="flex items-center gap-2 text-sm font-semibold text-slate-400 uppercase tracking-wide mb-1 mt-10"><span class="w-1 h-4 rounded-full bg-pink-400"></span>{{ _("DNS") }}</h2>
-<p class="text-xs text-slate-500 mb-2">{{ _("From the DNS query log: {n} queries in this period. The log only holds what the system journal still has.", n=dns.total) }}</p>
+<p class="text-xs text-slate-500 mb-2">{{ _("From the DNS query log: {n} queries in this period.", n=dns.total) }}</p>
 {% if dns.unavailable %}
 <div class="flex items-center gap-3 px-4 py-4 text-sm text-slate-500 bg-slate-900 border border-slate-800 rounded-xl">{{ icon('warning', 'w-5 h-5 text-slate-600 shrink-0') }} {{ dns.unavailable }}</div>
 {% else %}

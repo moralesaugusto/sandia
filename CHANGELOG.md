@@ -2,6 +2,15 @@
 
 All notable changes to this project are documented here.
 
+## 1.7.2
+
+### Added
+- Blocked Services: each service is Off, Detect or Block. Detect answers as usual and marks the service's queries in the Query Log (filter "Detected services") and on the DNS Overview, using Unbound's `inform` zones. A name that is also blocked stays blocked.
+- DNS Settings: rotate Unbound's log file at 10, 50, 100 or 500 MB, see how many queries are stored and how large the database and log file are, and clear the query database.
+
+### Changed
+- The DNS query log is stored in SQLite. Unbound writes it to its own file, /var/lib/unbound/unbound.log, instead of the system journal, which dropped lines on a busy resolver (above about 330 a second); Sandia reads it in every few seconds and keeps queries for the chosen period. Existing installs are offered the move on the Query Log page. Clearing the query log now deletes the stored queries.
+
 ## 1.7.1
 
 ### Changed

@@ -37,7 +37,7 @@
   </div>
   {% if user.role in ('admin', 'operator') %}
   <div class="flex gap-2">
-  <form method="post" action="/dns/stats/reset" onsubmit="return confirm({{ _('Reset the counters, the history graph and the top lists? The log itself is kept by the system.') | tojson | forceescape }});">{{ csrf_input() }}
+  <form method="post" action="/dns/stats/reset" onsubmit="return confirm({{ _('Reset the counters and the history graph, and delete every stored query?') | tojson | forceescape }});">{{ csrf_input() }}
     <button class="flex items-center gap-1.5 bg-slate-700 hover:bg-slate-600 text-slate-100 text-sm font-medium rounded-lg px-3 py-2">{{ icon('trash', 'w-4 h-4') }} {{ _("Reset statistics") }}</button>
   </form>
   <form method="post" action="/dns/flush" class="flex gap-2" onsubmit="return confirm({{ _('Flush the whole resolver cache?') | tojson | forceescape }});">{{ csrf_input() }}
@@ -111,6 +111,19 @@
   {{ toplist("block", "pink", _("Top blocked domains"), top_blocked, "name", _("Nothing blocked in the log.")) }}
   {{ toplist("devices", "emerald", _("Top clients"), top_clients, "client", _("No queries in the log.")) }}
 </div>
+{% if detect_on or top_detected %}
+<div class="bg-slate-900 border border-slate-800 rounded-xl p-4 mb-4">
+  <div class="flex items-center gap-2 mb-2">{{ heading("search", "amber", _("Detected services")) }}
+    <a href="/dns/queries?state=detected" class="ml-auto text-xs text-emerald-400 hover:underline">{{ _("Show in the query log") }}</a></div>
+  <table class="w-full text-sm"><tbody class="divide-y divide-slate-800">
+    {% for name, count, clients in top_detected %}
+    <tr><td class="py-1.5 pr-2">{{ name }}</td><td class="py-1.5 text-right text-slate-500 text-xs">{{ _("{n} clients", n=clients) }}</td><td class="py-1.5 pl-4 text-right text-slate-400 w-20">{{ count }}</td></tr>
+    {% else %}
+    <tr><td class="py-3 text-slate-500">{{ _("No queries to detected services in this range.") }}</td></tr>
+    {% endfor %}
+  </tbody></table>
+</div>
+{% endif %}
 {% if not oui_cached %}
 <div class="rounded-md px-3 py-2 mb-4 text-sm bg-slate-900 text-slate-400 border border-slate-800">{{ _("Vendor names come from a short built-in list. Download the full IEEE registry with Update OUI database on the About page.") }} <a href="/about" class="text-emerald-400 hover:underline">{{ _("About") }}</a></div>
 {% endif %}

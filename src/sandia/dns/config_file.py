@@ -15,6 +15,7 @@ import re
 from dataclasses import replace
 from pathlib import Path
 
+from ..config import UNBOUND_LOG_FILE
 from ..dhcpd.parser import ParseError
 from .model import (
     ACCESS_ACTIONS,
@@ -50,6 +51,7 @@ _STRS = {"msg-cache-size": "msg_cache_size", "rrset-cache-size": "rrset_cache_si
 # Written whenever query logging is on; reading them back would only repeat log_queries.
 _LOG_KEYS = {
     "use-syslog",
+    "logfile",
     "log-replies",
     "log-tag-queryreply",
     "log-local-actions",
@@ -134,6 +136,11 @@ def _parse_generated_comment(config: DnsConfig, line: str) -> None:
     elif line.startswith("# service: "):
         service, _sep, domain = line[len("# service: ") :].partition(" ")
         domains = config.services.setdefault(service, [])
+        if domain:
+            domains.append(domain)
+    elif line.startswith("# detect: "):
+        service, _sep, domain = line[len("# detect: ") :].partition(" ")
+        domains = config.detect.setdefault(service, [])
         if domain:
             domains.append(domain)
     elif line.startswith("# blocklist-off: "):
@@ -283,7 +290,9 @@ def validate_config(config: DnsConfig) -> None:
             parse_rule(rule)
         except RuleError as exc:
             raise ValueError(f"{rule!r}: {exc}") from exc
-    for service, domains in config.services.items():
+    if set(config.services) & set(config.detect):
+        raise ValueError(f"a service cannot be blocked and detected: {', '.join(sorted(set(config.services) & set(config.detect)))}")
+    for service, domains in [*config.services.items(), *config.detect.items()]:
         if not _SERVICE_RE.match(service):
             raise ValueError(f"{service!r} is not a service id")
         for domain in domains:
@@ -340,6 +349,19 @@ def validate_config(config: DnsConfig) -> None:
             raise ValueError(f"blocklist {blocklist.name!r}: needs a lowercase zone name and an http(s) URL")
 
 
+def detect_zones(config: DnsConfig) -> list[str]:
+    """The domains of the detected services that get an `inform` local zone:
+    answered as usual, each query logged. A name that already has a local
+    zone (a custom rule, a blocked service, a wildcard record) keeps it - a
+    block wins over detection - since Unbound allows one zone per name."""
+    taken = {
+        line.split('"')[1].rstrip(".")
+        for line in unbound_lines(config.enforced_rules, config.block_mode)
+        if line.startswith("local-zone:")
+    } | wildcards_of(config)
+    return sorted({d for domains in config.detect.values() for d in domains} - taken)
+
+
 def wildcards_of(config: DnsConfig) -> set[str]:
     return {r.name[2:] for r in config.records if r.name.startswith("*.")}
 
@@ -378,8 +400,9 @@ def render_dns_config(config: DnsConfig) -> str:
         add('  http-endpoint: "/dns-query"')
     add(f"  log-queries: {_yes(config.log_queries)}")
     if config.log_queries:
+        add("  use-syslog: no")  # Unbound's own file: no journal rate limit, read in by querydb.py
+        add(f'  logfile: "{UNBOUND_LOG_FILE}"')
         for key in (
-            "use-syslog",
             "log-replies",
             "log-tag-queryreply",
             "log-local-actions",
@@ -399,8 +422,15 @@ def render_dns_config(config: DnsConfig) -> str:
             add(f"  # service: {service}")
         for domain in domains:
             add(f"  # service: {service} {domain}")
+    for service, domains in sorted(config.detect.items()):
+        if not domains:
+            add(f"  # detect: {service}")
+        for domain in domains:
+            add(f"  # detect: {service} {domain}")
     for line in unbound_lines(config.enforced_rules, config.block_mode):
         add(f"  {line}")
+    for domain in detect_zones(config):
+        add(f'  local-zone: "{domain}." inform')
     for zone in sorted(wildcards_of(config)):
         add(f'  local-zone: "{zone}." redirect')
     for record in config.records:
@@ -450,7 +480,7 @@ def render_dns_config(config: DnsConfig) -> str:
 def needs_restart(old_text: str, new_text: str) -> bool:
     """Whether loading new_text takes a restart instead of `reload_keep_cache`.
     Only what was checked to take effect on a reload is exempt: rules,
-    blocked services, records, the block mode and the upstream addresses. Anything else
+    blocked and detected services, records, the block mode and the upstream addresses. Anything else
     (listeners, TLS, cache sizes, modules, hand-written settings) restarts -
     for instance Unbound does not re-read its CA bundle on a reload."""
     if not old_text.strip():
@@ -465,6 +495,7 @@ def needs_restart(old_text: str, new_text: str) -> bool:
             config,
             rules=[],
             services={},
+            detect={},
             records=[],
             block_mode="nxdomain",
             upstreams=[Upstream("", u.tls_name and "tls") for u in config.upstreams[:1]],
