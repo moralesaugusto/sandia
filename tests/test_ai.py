@@ -1,10 +1,15 @@
 import json
+import re
+import time
+from datetime import datetime, timedelta
+from pathlib import Path
 
 import httpx
 import pytest
 from sqlmodel import Session, select
 
 from sandia import ai
+from sandia.dns.ctrl import UnboundControlError
 from sandia.models import AiSettings, AuditLog
 
 REAL_ASYNC_CLIENT = httpx.AsyncClient
@@ -55,6 +60,59 @@ async def test_build_context_includes_config_leases_and_log(settings):
     assert "Active leases" in context
     assert "active:" in context
     assert "DHCPNAK on 192.168.1.220" in context
+
+
+async def test_build_context_includes_dns_when_unbound_is_managed(settings, tmp_path, monkeypatch):
+    settings.dummy_data = True  # simulated `systemctl is-active`
+    settings.dns_enabled = True
+    settings.unbound_conf_path = tmp_path / "zz-sandia.conf"
+    settings.unbound_conf_path.write_text("server:\n    local-zone: \"tracker.example.\" always_nxdomain\n")
+    # The fixture's lines, dated ten minutes ago so they fall in the last hour.
+    recent = f"{datetime.now() - timedelta(minutes=10):%b %d %H:%M:%S}"
+    log = (Path(__file__).parent / "fixtures" / "sample_unbound.log").read_text()
+    settings.dns_log_path = tmp_path / "unbound.log"
+    settings.dns_log_path.write_text(re.sub(r"(?m)^[A-Z][a-z]{2} +\d+ [\d:]{8}", recent, log))
+
+    async def fake_stats(_settings):
+        return {"total.num.queries": 40, "total.num.cachehits": 30, "total.num.cachemiss": 10, "num.answer.rcode.NXDOMAIN": 4}
+
+    monkeypatch.setattr(ai, "read_stats", fake_stats)
+    context = await ai.build_context(settings)
+
+    assert "## DNS service\nunbound: active" in context
+    assert 'local-zone: "tracker.example." always_nxdomain' in context
+    assert "queries 40, cache hit ratio 75%" in context and "NXDOMAIN 4" in context
+    assert "blocked" in context and "ads.example 2" in context  # most blocked
+    assert "nas.lan.test A NOERROR" in context  # a query line
+
+    async def no_stats(_settings):
+        raise UnboundControlError("unbound-control: connection refused")
+
+    monkeypatch.setattr(ai, "read_stats", no_stats)
+    assert "unavailable: unbound-control: connection refused" in await ai.build_context(settings)
+
+
+async def test_build_context_leaves_dns_out_when_not_managed(settings):
+    settings.dummy_data = True
+    settings.dns_enabled = False
+    assert "## DNS" not in await ai.build_context(settings)
+
+
+async def test_build_context_lease_times_are_local_and_records_listed(settings, monkeypatch):
+    monkeypatch.setenv("TZ", "America/Sao_Paulo")  # UTC-3
+    time.tzset()
+    try:
+        settings.dummy_data = True
+        settings.leases_path.write_text(
+            "lease 192.168.1.77 {\n  starts 3 2026/09/02 08:00:00;\n  ends 3 2026/09/02 20:00:00;\n"
+            "  binding state free;\n  hardware ethernet aa:aa:aa:aa:aa:77;\n}\n"
+        )
+        context = await ai.build_context(settings)
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+    assert "All times are the server's local time." in ai.SYSTEM_PROMPT
+    assert "192.168.1.77 aa:aa:aa:aa:aa:77 - 2026-09-02 05:00:00 to 2026-09-02 17:00:00 free" in context
 
 
 async def test_build_context_reports_missing_log(settings):

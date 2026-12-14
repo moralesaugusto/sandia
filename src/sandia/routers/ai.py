@@ -146,5 +146,6 @@ async def ai_chat(
         return PlainTextResponse(_("No question to answer."), status_code=400)
 
     context = await build_context(settings, _review_text(settings, body.review_token, user))
-    messages = [{"role": "system", "content": f"{system_prompt(get_backend(settings).label, ai.system_prompt)}\n\n{context}"}, *history]
+    server = get_backend(settings).label + (" and the Unbound DNS resolver" if settings.dns_enabled else "")
+    messages = [{"role": "system", "content": f"{system_prompt(server, ai.system_prompt)}\n\n{context}"}, *history]
     return StreamingResponse(chat_stream(ai.ollama_url, ai.model, messages, ai.connect_timeout, ai.reply_timeout), media_type="text/plain; charset=utf-8")

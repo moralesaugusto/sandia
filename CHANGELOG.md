@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented here.
 
+## Unreleased
+
+### Added
+- The AI assistant now sees DNS too, when Sandia manages Unbound: the service status, Sandia's Unbound settings, the counters since Unbound started, and the last hour of the query log (totals, most asked and most blocked names, busiest clients, SERVFAIL names and the last 100 queries). It also gets the lease records the DHCP server still keeps, so it can say who held an address and when.
+
+### Fixed
+- The AI assistant got lease times in UTC next to log lines in local time, with nothing saying which was which; it now gets them in local time and is told so. Its instructions also named a page that no longer exists (Advanced Settings > Raw Config).
+
 ## 1.6.4
 
 ### Added
