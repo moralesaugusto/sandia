@@ -17,6 +17,9 @@
   {% endif %}
   <span class="text-slate-500">{% if fetched %}{{ _("Service list from {when}.", when=fetched) }}{% else %}{{ _("Not downloaded yet.") }}{% endif %} <a href="{{ source }}" class="hover:underline break-all" rel="noreferrer">{{ source }}</a></span>
 </div>
+{% if stale %}
+<div class="rounded-md px-3 py-2 mb-4 text-sm bg-amber-950 text-amber-300 border border-amber-900">{{ _("The service list has changed since the blocked services were applied. Press Review and apply to use their current domains.") }}</div>
+{% endif %}
 {% if groups %}
 <form method="post" action="/dns/services" id="services-form">{{ csrf_input() }}
   <div class="flex flex-wrap items-center gap-3 mb-4">

@@ -35,6 +35,24 @@ def test_catalogue_that_is_not_a_services_list_is_refused():
         services.parse_catalogue('{"something": []}')
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        '{"blocked_services": 5}',
+        '{"blocked_services": [{"id": "a", "rules": null}]}',
+        '{"blocked_services": [{"id": "a", "rules": "||x.com^"}]}',
+    ],
+)
+def test_malformed_catalogue_is_refused_not_a_crash(text):
+    with pytest.raises(services.CatalogueError):
+        services.parse_catalogue(text)
+
+
+def test_service_without_a_name_is_shown_by_its_id():
+    (service,) = services.parse_catalogue('{"blocked_services": [{"id": "a", "name": null, "rules": ["||x.com^"]}]}')
+    assert service.name == "a"
+
+
 def test_blocked_services_round_trip_and_are_enforced():
     config = DnsConfig(rules=["@@||www.facebook.com^"], services={"facebook": ["facebook.com", "fb.me"], "empty": []})
     text = render_dns_config(config)
@@ -100,6 +118,23 @@ def test_service_dropped_from_the_list_stays_blocked_until_switched_off(catalogu
     assert _live(catalogue).services["oldservice"] == ["old.example"]
     submit(operator_client, "/dns/services", data={})
     assert _live(catalogue).services == {}
+
+
+def test_rule_test_survives_an_unreadable_service_list(catalogue, operator_client):
+    submit(operator_client, "/dns/services", data={"service": ["tiktok"]})
+    (catalogue.data_dir / "dns-services.json").write_text("broken")
+    result = operator_client.post("/dns/rules/test", data={"domain": "www.tiktok.com"}).text
+    assert "blocked service tiktok" in result
+
+
+def test_page_says_when_blocked_services_use_old_domains(catalogue, operator_client):
+    notice = "The service list has changed since the blocked services were applied"
+    submit(operator_client, "/dns/services", data={"service": ["tiktok"]})
+    assert notice not in operator_client.get("/dns/services").text
+    config = _live(catalogue)
+    config.services["tiktok"] = ["tiktok.com"]  # as if the list gained domains since
+    catalogue.unbound_conf_path.write_text(render_dns_config(config))
+    assert notice in operator_client.get("/dns/services").text
 
 
 def test_unchanged_selection_stages_nothing(catalogue, operator_client):

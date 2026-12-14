@@ -376,7 +376,10 @@ def _verdict(settings: Settings, config: DnsConfig, name: str) -> rules.Verdict:
     domain = verdict.rule[2:-1]
     service = next((sid for sid, domains in config.services.items() if domain in domains), None)
     if service and verdict.rule not in {line.strip() for line in config.rules}:
-        catalogue = services.load_catalogue(settings)
+        try:
+            catalogue = services.load_catalogue(settings)
+        except services.CatalogueError:
+            catalogue = None  # unreadable list: name the service by its id
         known = catalogue.by_id().get(service) if catalogue else None
         return rules.Verdict(verdict.action, _("blocked service {name}", name=known.name if known else service))
     return verdict
@@ -669,6 +672,7 @@ async def services_page(
         if sid not in known
     ]
     groups["other"] += gone
+    stale = any(sid in known and known[sid].domains != domains for sid, domains in config.services.items())
     return render(
         request,
         "dns/services.html",
@@ -677,6 +681,7 @@ async def services_page(
         group_titles=services.GROUPS,
         blocked=set(config.services),
         gone={s.id for s in gone},
+        stale=stale,
         fetched=_when(catalogue.fetched) if catalogue else "",
         error=error,
         source=services.CATALOGUE_URL,

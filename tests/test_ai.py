@@ -374,4 +374,5 @@ def test_blocked_services_reach_the_ai_as_one_line_each():
     assert "# service:" not in shown and 'local-zone: "d7.facebook.example."' not in shown
     assert 'local-zone: "tiktok.com.br." always_nxdomain' in shown  # a custom rule that only looks similar stays
     assert "# rule: ||d1.facebook.example^" in shown and len(shown) < 2000
+    assert 'local-zone: "d1.facebook.example."' in shown  # the custom rule's own line stays
     assert ai._without_service_lines("server:\n  # sandia:begin\n  # record: broken\n") .startswith("server:")

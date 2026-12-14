@@ -33,6 +33,7 @@ from .diagnostics import load_dhcp_events, log_source_label
 from .dns.config_file import parse_dns_config
 from .dns.ctrl import UnboundControlError
 from .dns.querylog import load_dns_queries, top
+from .dns.rules import Rule, RuleError, parse_rule
 from .dns.stats import read_stats, summarize
 from .dns.target import dns_target
 from .i18n import _, current_language
@@ -177,17 +178,27 @@ async def build_context(settings: Settings, review: str | None = None) -> str:
     return "\n\n".join(sections)
 
 
+def _rule(line: str) -> Rule | None:
+    try:
+        return parse_rule(line)
+    except RuleError:
+        return None
+
+
 def _without_service_lines(text: str) -> str:
     """The settings file with each blocked service as one line instead of a
     line per domain (twice), which would crowd the rest of the file out of
     the snapshot."""
     try:
-        services = parse_dns_config(text).services if text else {}
+        config = parse_dns_config(text)
     except ParseError:
         return text  # a file Sandia cannot read is shown as it is
+    services = config.services
     if not services:
         return text
-    domains = {f'local-zone: "{d}." ' for ds in services.values() for d in ds}
+    # A name a custom rule also covers keeps its line: the rule decides it.
+    ruled = {rule.domain for line in config.rules if (rule := _rule(line))}
+    domains = {f'local-zone: "{d}." ' for ds in services.values() for d in ds if d not in ruled}
     kept = [
         line
         for line in text.splitlines()

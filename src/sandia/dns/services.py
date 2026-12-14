@@ -95,12 +95,18 @@ def parse_catalogue(text: str) -> list[Service]:
         raw = json.loads(text)["blocked_services"]
     except (ValueError, KeyError, TypeError) as exc:
         raise CatalogueError("not an AdGuard services list") from exc
+    if not isinstance(raw, list):
+        raise CatalogueError("not an AdGuard services list")
     services = []
     for entry in raw:
-        if not isinstance(entry, dict) or not _ID_RE.match(str(entry.get("id", ""))):
+        if (
+            not isinstance(entry, dict)
+            or not _ID_RE.match(str(entry.get("id", "")))
+            or not isinstance(entry.get("rules"), list)
+        ):
             continue
         domains, skipped = [], 0
-        for rule in entry.get("rules", []):
+        for rule in entry["rules"]:
             domain = rule_domain(str(rule))
             if domain is None:
                 skipped += 1
@@ -110,7 +116,7 @@ def parse_catalogue(text: str) -> list[Service]:
         icon = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode() if svg.startswith("<svg") else ""
         group = str(entry.get("group", ""))
         services.append(
-            Service(entry["id"], str(entry.get("name", entry["id"]))[:80], group if group in GROUPS else "", domains, skipped, icon)
+            Service(entry["id"], str(entry.get("name") or entry["id"])[:80], group if group in GROUPS else "", domains, skipped, icon)
         )
     if not services:
         raise CatalogueError("the list has no services")

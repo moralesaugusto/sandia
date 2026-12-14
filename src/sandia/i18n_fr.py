@@ -1281,6 +1281,7 @@ FR: dict[str, str] = {
     'Gaming': 'Jeux vidéo',
     'Hosting': 'Hébergement',
     'Messengers': 'Messageries',
+    'The service list has changed since the blocked services were applied. Press Review and apply to use their current domains.': "La liste des services a changé depuis l'application des services bloqués. Cliquez sur Vérifier et appliquer pour utiliser leurs domaines actuels.",
     'No changes to apply.': 'Aucune modification à appliquer.',
     'Not downloaded yet.': 'Pas encore téléchargée.',
     'Privacy': 'Vie privée',
