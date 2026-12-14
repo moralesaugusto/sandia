@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ _("DNS Rules") }} - Sandia{% endblock %}
 {% block content %}
+{% include "dns/_filtering_tabs.html" %}
 <div class="mb-6">
   <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('block', 'w-5 h-5 text-slate-500') }} {{ _("Custom DNS Rules") }}</h1>
   <p class="text-sm text-slate-500 mt-1">{{ _("One rule per line, in AdGuard syntax. Only what Unbound can enforce is accepted.") }}</p>

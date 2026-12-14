@@ -1287,6 +1287,7 @@ FR: dict[str, str] = {
     'Top lists cover the {n} logged queries in this range (since {since}).': 'Les classements couvrent les {n} requêtes journalisées dans cette période (depuis {since}).',
     'No logged queries in this range.': 'Aucune requête journalisée dans cette période.',
     'Unknown schedule.': 'Planification inconnue.',
+    'Filtering': 'Filtrage',
     'No changes to apply.': 'Aucune modification à appliquer.',
     'Not downloaded yet.': 'Pas encore téléchargée.',
     'Privacy': 'Vie privée',

@@ -258,3 +258,15 @@ def test_scheduled_task_survives_an_unreadable_list(catalogue, scheduled, monkey
     monkeypatch.setattr(services.asyncio, "sleep", stop)
     with pytest.raises(asyncio.CancelledError):  # reached the sleep: the error was logged, not raised
         asyncio.run(services.update_forever(catalogue, scheduled))
+
+
+@pytest.mark.parametrize("path", ["/dns/rules", "/dns/services", "/dns/blocklists"])
+def test_filtering_is_one_sidebar_entry_with_a_tab_per_page(catalogue, viewer_client, path):
+    page = viewer_client.get(path).text
+    assert ">Filtering<" in page.replace("\n", "").replace(" ", "")
+    nav = page.split('data-nav-group="globe"')[1].split("</details>")[0]
+    assert 'href="/dns/services"' not in nav and 'href="/dns/blocklists"' not in nav  # one entry, not three
+    assert "ring-emerald-500/30" in nav.split('href="/dns/rules"')[1].split("</a>")[0]  # and it is highlighted
+    tabs = page.split('role="tablist"')[1].split("</div>")[0]
+    assert tabs.count('role="tab"') == 3
+    assert f'href="{path}" role="tab" aria-selected="true"' in tabs

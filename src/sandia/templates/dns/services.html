@@ -3,6 +3,7 @@
 {% block content %}
 {% set can_edit = user.role in ('admin', 'operator') %}
 {% set switch = "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full bg-slate-700 transition-colors peer-checked:bg-red-600 peer-indeterminate:bg-amber-600 peer-focus-visible:ring-2 peer-focus-visible:ring-emerald-500 peer-disabled:opacity-50 after:content-[''] after:absolute after:left-0.5 after:h-4 after:w-4 after:rounded-full after:bg-white after:transition-transform peer-checked:after:translate-x-4 peer-indeterminate:after:translate-x-2" %}
+{% include "dns/_filtering_tabs.html" %}
 <div class="mb-6">
   <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('block', 'w-5 h-5 text-slate-500') }} {{ _("Blocked Services") }}</h1>
   <p class="text-sm text-slate-500 mt-1">{{ _("Block whole web services or whole categories for every client of this resolver. The service list is AdGuard's public list. Unbound blocks whole domain names only, so rules that use wildcards or other patterns are skipped and counted on each service: a service can be less complete than in AdGuard Home, and apps that connect by IP address are not stopped.") }}</p>

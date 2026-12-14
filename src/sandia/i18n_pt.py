@@ -1288,6 +1288,7 @@ PT: dict[str, str] = {
     'Top lists cover the {n} logged queries in this range (since {since}).': 'As listas principais cobrem as {n} consultas registradas neste intervalo (desde {since}).',
     'No logged queries in this range.': 'Nenhuma consulta registrada neste intervalo.',
     'Unknown schedule.': 'Programação desconhecida.',
+    'Filtering': 'Filtragem',
     'No changes to apply.': 'Nenhuma alteração para aplicar.',
     'Not downloaded yet.': 'Ainda não baixada.',
     'Privacy': 'Privacidade',

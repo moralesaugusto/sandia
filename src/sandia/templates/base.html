@@ -165,8 +165,10 @@
     {{ icon('chevron-right', 'w-3.5 h-3.5 shrink-0 transition-transform group-open:rotate-90') }}
   </summary>
   <div class="mt-0.5 mb-0.5 flex flex-col gap-0.5 ml-4 pl-3 border-l border-slate-800">
-    {% for sub_href, sub_label in items %}
-    <a href="{{ sub_href }}" class="flex items-center px-3 py-1.5 rounded-lg text-sm font-medium transition-colors {% if current_path == sub_href %}bg-gradient-to-r from-pink-600/20 to-emerald-600/20 text-slate-100 ring-1 ring-inset ring-emerald-500/30{% else %}text-slate-400 hover:bg-slate-800 hover:text-slate-100{% endif %}">
+    {% for item in items %}
+    {# An item is (href, label) or (href, label, other paths it stands for), e.g. a page with tabs. #}
+    {% set sub_href, sub_label = item[0], item[1] %}
+    <a href="{{ sub_href }}" class="flex items-center px-3 py-1.5 rounded-lg text-sm font-medium transition-colors {% if current_path == sub_href or (item | length > 2 and current_path in item[2]) %}bg-gradient-to-r from-pink-600/20 to-emerald-600/20 text-slate-100 ring-1 ring-inset ring-emerald-500/30{% else %}text-slate-400 hover:bg-slate-800 hover:text-slate-100{% endif %}">
       {{ sub_label }}
     </a>
     {% endfor %}
@@ -241,7 +243,7 @@
         {{ nav_group(
           _('DNS'), 'globe',
           ['/dns', '/dns/queries', '/dns/rules', '/dns/services', '/dns/blocklists', '/dns/records', '/dns/settings', '/dns/integrations', '/dns/raw'],
-          [('/dns', _('Overview')), ('/dns/queries', _('Query Log')), ('/dns/rules', _('Rules')), ('/dns/services', _('Blocked Services')), ('/dns/blocklists', _('Blocklists')), ('/dns/records', _('Rewrites')), ('/dns/settings', _('Settings'))]
+          [('/dns', _('Overview')), ('/dns/queries', _('Query Log')), ('/dns/rules', _('Filtering'), ['/dns/services', '/dns/blocklists']), ('/dns/records', _('Rewrites')), ('/dns/settings', _('Settings'))]
             + ([('/dns/integrations', _('Integrations'))] if user.role == 'admin' else [])
             + ([('/dns/raw', _('Raw Config'))] if dns_enabled else []),
           request.url.path

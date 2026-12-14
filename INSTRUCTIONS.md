@@ -448,6 +448,8 @@ back, like DHCP changes. Backups are on the Backups page.
 - **Query Log**: needs query logging, which is on by default and writes
   every query to the journal (a privacy cost). Right-click a domain to
   block, allow or flush it; a client links to its device.
+- **Filtering**: one sidebar entry with three tabs, Rules, Blocked Services
+  and Blocklists; each tab keeps its own address.
 - **Rules**: AdGuard syntax: `||example.org^`, `@@||example.org^`,
   `||example.org^$dnsrewrite=192.0.2.1`, hosts-style lines. Anything else is
   rejected with a reason. Allow rules override block rules written here,

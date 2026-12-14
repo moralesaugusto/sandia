@@ -1416,6 +1416,7 @@ ES: dict[str, str] = {
     'Recursion time, Encrypted and DNSSEC count since Unbound started.': 'Tiempo de recursión, Cifradas y DNSSEC cuentan desde que se inició Unbound.',
     'Top lists cover the {n} logged queries in this range (since {since}).': 'Las listas principales cubren las {n} consultas registradas en este rango (desde {since}).',
     'No logged queries in this range.': 'No hay consultas registradas en este rango.',
+    'Filtering': 'Filtrado',
     'No changes to apply.': 'No hay cambios que aplicar.',
     'Not downloaded yet.': 'Aún no descargada.',
     'Privacy': 'Privacidad',

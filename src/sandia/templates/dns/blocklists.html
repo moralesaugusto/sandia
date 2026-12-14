@@ -3,6 +3,7 @@
 {% block content %}
 {% set input = "rounded-lg bg-slate-800 border border-slate-700 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" %}
 {% set can_edit = user.role in ('admin', 'operator') %}
+{% include "dns/_filtering_tabs.html" %}
 <div class="mb-6">
   <h1 class="text-xl font-semibold flex items-center gap-2">{{ icon('block', 'w-5 h-5 text-slate-500') }} {{ _("DNS Blocklists") }}</h1>
   <p class="text-sm text-slate-500 mt-1">{{ _("Add AdGuard filter lists or hosts files by address, for example the lists in the AdGuard hostlists registry. Sandia downloads and converts them, and Unbound blocks the names. Supported rules: ||domain^ (the name and its subdomains), @@||domain^ exceptions, and hosts lines. Anything else in a list is skipped and counted.") }}</p>
