@@ -32,6 +32,7 @@ def _entries(user: User, settings: Settings) -> list[tuple[str, str, str, str]]:
             (_("Overview"), "/dns", _("DNS"), "queries chart upstream speed answer time"),
             (_("Query Log"), "/dns/queries", _("DNS"), "queries history domains clients"),
             (_("Rules"), "/dns/rules", _("DNS"), "block allow custom adguard"),
+            (_("Blocked Services"), "/dns/services", _("DNS"), "categories social gaming streaming tiktok adguard"),
             (_("Blocklists"), "/dns/blocklists", _("DNS"), "ads trackers lists rpz"),
             (_("Rewrites"), "/dns/records", _("DNS"), "local records a ptr override"),
             (_("Settings"), "/dns/settings", _("DNS"), "unbound resolver"),

@@ -373,9 +373,9 @@ def _verdict(settings: Settings, config: DnsConfig, name: str) -> rules.Verdict:
     """What the rules do to a name; a block that comes from a blocked
     service names the service instead of a rule line nobody wrote."""
     verdict = rules.evaluate(name, config.enforced_rules)
-    if verdict.rule and verdict.rule not in config.rules:
-        domain = verdict.rule[2:-1]
-        service = next(sid for sid, domains in config.services.items() if domain in domains)
+    domain = verdict.rule[2:-1]
+    service = next((sid for sid, domains in config.services.items() if domain in domains), None)
+    if service and verdict.rule not in {line.strip() for line in config.rules}:
         catalogue = services.load_catalogue(settings)
         known = catalogue.by_id().get(service) if catalogue else None
         return rules.Verdict(verdict.action, _("blocked service {name}", name=known.name if known else service))

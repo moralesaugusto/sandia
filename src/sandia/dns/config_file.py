@@ -320,7 +320,7 @@ def validate_config(config: DnsConfig) -> None:
             raise ValueError(f"record {record.name}: a wildcard has no reverse record")
         if record.name.startswith("*.") and record.name[2:] in rule_zones:
             raise ValueError(
-                f"record {record.name}: a custom rule already covers {record.name[2:]}; remove one of them"
+                f"record {record.name}: a custom rule or blocked service already covers {record.name[2:]}; remove one of them"
             )
         for zone in wildcards:
             if record.name.endswith("." + zone) and not record.name.startswith("*."):

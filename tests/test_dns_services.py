@@ -133,3 +133,14 @@ def test_failed_download_keeps_the_old_catalogue(catalogue, operator_client, mon
     monkeypatch.setattr(services.httpx, "AsyncClient", fake_client)
     operator_client.post("/dns/services/catalogue")
     assert len(services.load_catalogue(catalogue).services) == 3
+
+
+def test_rule_tester_survives_a_hand_written_rule_with_extra_spaces(catalogue, operator_client):
+    text = catalogue.unbound_conf_path.read_text().replace("# rule: ||tracker.example^", "# rule:  ||tracker.example^")
+    catalogue.unbound_conf_path.write_text(text)
+    result = operator_client.post("/dns/rules/test", data={"domain": "tracker.example"})
+    assert result.status_code == 200 and "||tracker.example^" in result.text
+
+
+def test_sidebar_search_finds_blocked_services(catalogue, operator_client):
+    assert 'href="/dns/services"' in operator_client.get("/search/suggest", params={"q": "gaming"}).text

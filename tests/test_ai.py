@@ -361,3 +361,17 @@ def test_chat_uses_the_saved_context_size(viewer_client, app, monkeypatch):
     monkeypatch.setattr(ai_router, "chat_stream", fake_chat_stream)
     viewer_client.post("/ai/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert seen == [8192]
+
+
+def test_blocked_services_reach_the_ai_as_one_line_each():
+    from sandia.dns.config_file import render_dns_config
+    from sandia.dns.model import DnsConfig
+
+    domains = [f"d{n}.facebook.example" for n in range(400)]
+    text = render_dns_config(DnsConfig(rules=["||d1.facebook.example^", "||tiktok.com.br^"], services={"facebook": domains, "tiktok": ["tiktok.com"]}))
+    shown = ai._without_service_lines(text)
+    assert "# Blocked services (each domain and its subdomains): facebook (400 domains), tiktok (1 domains)" in shown
+    assert "# service:" not in shown and 'local-zone: "d7.facebook.example."' not in shown
+    assert 'local-zone: "tiktok.com.br." always_nxdomain' in shown  # a custom rule that only looks similar stays
+    assert "# rule: ||d1.facebook.example^" in shown and len(shown) < 2000
+    assert ai._without_service_lines("server:\n  # sandia:begin\n  # record: broken\n") .startswith("server:")

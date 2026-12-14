@@ -28,7 +28,9 @@ from .dhcpd.backend import (
     load_current_leases,
     load_lease_records,
 )
+from .dhcpd.parser import ParseError
 from .diagnostics import load_dhcp_events, log_source_label
+from .dns.config_file import parse_dns_config
 from .dns.ctrl import UnboundControlError
 from .dns.querylog import load_dns_queries, top
 from .dns.stats import read_stats, summarize
@@ -175,12 +177,32 @@ async def build_context(settings: Settings, review: str | None = None) -> str:
     return "\n\n".join(sections)
 
 
+def _without_service_lines(text: str) -> str:
+    """The settings file with each blocked service as one line instead of a
+    line per domain (twice), which would crowd the rest of the file out of
+    the snapshot."""
+    try:
+        services = parse_dns_config(text).services if text else {}
+    except ParseError:
+        return text  # a file Sandia cannot read is shown as it is
+    if not services:
+        return text
+    domains = {f'local-zone: "{d}." ' for ds in services.values() for d in ds}
+    kept = [
+        line
+        for line in text.splitlines()
+        if not line.strip().startswith("# service: ") and not line.strip().startswith(tuple(domains))
+    ]
+    summary = ", ".join(f"{sid} ({len(ds)} domains)" for sid, ds in sorted(services.items()))
+    return f"# Blocked services (each domain and its subdomains): {summary}\n" + "\n".join(kept)
+
+
 async def _dns_sections(settings: Settings) -> list[str]:
     """Unbound, as the DNS pages show it: status, Sandia's settings file,
     counters since Unbound started, and the last hour of the query log."""
     status = await service_status(settings, dns_target(settings))
     path = settings.unbound_conf_path
-    config_text = path.read_text().strip() if path.exists() else ""
+    config_text = _without_service_lines(path.read_text().strip() if path.exists() else "")
     try:
         stats = summarize(await read_stats(settings))
         hit = f"{stats.hit_ratio:.0%}" if stats.hit_ratio is not None else "-"
